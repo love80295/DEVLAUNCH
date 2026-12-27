@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="352" viewBox="0 0 960 352" role="img" aria-labelledby="title desc">
+  <title id="title">Two snapshots, two retention periods</title>
+  <desc id="desc">Alex submits S1, keeps editing, then stops W1. Resuming reads the stop copy for up to fourteen days. Grading reads the submission copy retained for ninety days from submit. Event spacing is illustrative.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#31465f"/></marker>
+  </defs>
+  <rect width="960" height="352" rx="16" fill="#f5f8fc"/>
+  <g font-family="Arial, sans-serif" fill="#12263c">
+    <text x="28" y="39" font-size="24" font-weight="bold">What can Alex recover?</text>
+    <text x="930" y="38" text-anchor="end" font-size="16">Event order · time intervals vary</text>
+    <g font-size="18" font-weight="bold">
+      <text x="28" y="101">Live W1</text>
+      <text x="28" y="205">Grading</text>
+      <text x="28" y="301">Recovery</text>
+    </g>
+    <rect x="160" y="68" width="212" height="54" rx="9" fill="#17375e"/>
+    <rect x="409" y="68" width="177" height="54" rx="9" fill="#17375e"/>
+    <rect x="623" y="68" width="303" height="54" rx="9" fill="#17375e"/>
+    <g font-size="18" fill="white" text-anchor="middle">
+      <text x="266" y="101">Save and submit S1</text>
+      <text x="497" y="101">Edit and save</text>
+      <text x="774" y="101">Stop and verify backup</text>
+    </g>
+    <rect x="160" y="172" width="426" height="54" rx="9" fill="#dceafe" stroke="#225a98"/>
+    <rect x="623" y="172" width="303" height="54" rx="9" fill="#dceafe" stroke="#225a98"/>
+    <rect x="160" y="268" width="426" height="54" rx="9" fill="#ccefe6" stroke="#136c60"/>
+    <rect x="623" y="268" width="303" height="54" rx="9" fill="#ccefe6" stroke="#136c60"/>
+    <g fill="none" stroke="#31465f" stroke-width="2.5" marker-end="url(#arrow)">
+      <path d="M372 95H406"/><path d="M586 95H620"/>
+      <path d="M266 122V169"/><path d="M586 199H620"/>
+      <path d="M926 95H942V295H929"/><path d="M623 295H589"/>
+    </g>
+    <g font-size="18" text-anchor="middle">
+      <text x="373" y="205">S1 · files saved at submission</text>
+      <text x="774" y="205">90 days from submission</text>
+      <text x="774" y="301">W1 · includes later saves</text>
+      <text x="373" y="301">Resume within 14 days of stop</text>
+    </g>
+  </g>
+</svg>
