@@ -1,0 +1,155 @@
+# DevLaunch backend
+
+Django and Django REST Framework (DRF) use PostgreSQL 16 for local development. There are no DevLaunch apps or API endpoints yet.
+
+**Do not generate or apply migrations yet.** Django must know which model represents a user before it creates the initial relationships. Ignore the development server's migration suggestion for this step.
+
+## Run this checkout
+
+From `backend/`, run `source .venv/bin/activate` and check the private PostgreSQL instance. It uses Homebrew PostgreSQL 16 binaries with a separate, Git-ignored data directory. No login service was registered.
+
+```bash
+pg_ctl -D "$PWD/.postgresql" status
+# Only if stopped
+pg_ctl -D "$PWD/.postgresql" -l "$PWD/.postgresql/server.log" -w start
+pg_isready -h 127.0.0.1 -p 5433 -U devlaunch_user -d devlaunch
+```
+
+Continue to [Verify the connection](#verify-the-connection). To stop only this instance after use, run `pg_ctl -D "$PWD/.postgresql" -m fast -w stop`. The original Homebrew cluster on 5432 is separate. Keep the private data directory in place. Moving this checkout requires updating the absolute socket path in its local `postgresql.conf`.
+
+## Prepare a new checkout
+
+Use Python 3.13 with a current patch release. The initial check used Python 3.13.1 on macOS. From the repository root, run these commands in Bash or Zsh.
+
+```bash
+cd backend
+python3 -m venv .venv          # Skip if the environment already exists
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m pip check
+```
+
+The virtual environment isolates the exact versions in [requirements.txt](requirements.txt). Keep it active for the following commands. If this checkout already has a configured `.env` and database, skip to **Verify the connection**.
+
+## Local configuration
+
+An environment variable is a named value available to a process. Each developer can use a different database password without editing shared code. `python-dotenv` reads the variables listed in [the template](.env.example) from `backend/.env` at startup, regardless of the current working directory. Exported variables take precedence. Values are read without expanding `${...}` inside passwords. Restart Django after changing the file.
+
+For a new checkout, run this once from `backend/`. It creates an owner-only file, generates two independent secrets and refuses to overwrite an existing file. Keep the file local.
+
+```bash
+python - <<'PY'
+import os
+import secrets
+from dotenv import dotenv_values
+
+values = dotenv_values(".env.example")
+values["DJANGO_SECRET_KEY"] = secrets.token_urlsafe(64)
+values["DB_PASSWORD"] = secrets.token_urlsafe(36)
+with open(".env", "x", opener=lambda path, flags: os.open(path, flags, 0o600)) as file:
+    for name, value in values.items():
+        file.write(f"{name}={value}\n")
+PY
+```
+
+| Variable | Purpose |
+|---|---|
+| `DJANGO_SECRET_KEY` | Persistent random key used by Django to sign data. Required even during local development. |
+| `DJANGO_DEBUG` | Detailed errors for local use. Accepts true/false, 1/0, yes/no or on/off, ignoring case. Omission disables debug. |
+| `DJANGO_ALLOWED_HOSTS` | Comma-separated hostnames Django accepts in HTTP requests. Use local names without schemes or ports. |
+| `DB_NAME` | Database to open, normally `devlaunch`. |
+| `DB_USER` | Dedicated PostgreSQL login, `devlaunch_user`. |
+| `DB_PASSWORD` | Private password for that login. It must match the password set in PostgreSQL. |
+| `DB_HOST` | Database server address. `127.0.0.1` uses local IPv4 TCP. |
+| `DB_PORT` | Server port, an integer from 1 to 65535. Match the running instance. |
+
+Only `DJANGO_DEBUG` can be omitted. Missing or empty required values stop startup. Keep debug off outside local development. Never publish the contents of `.env`, connection strings, or debug pages.
+
+## Set up PostgreSQL once
+
+For a new machine, first confirm that `postgres --version` reports PostgreSQL 16. Obtain approval before installing software or using administrative privileges. The instructions below reproduce this checkout's isolated instance. Run them from the outer `backend/` only when the data directory does not exist and port 5433 is free. Never reinitialize an existing cluster.
+
+```bash
+initdb -D .postgresql --encoding=UTF8 --locale=en_US.UTF-8 --auth-local=peer --auth-host=scram-sha-256
+```
+
+Only in this newly initialized cluster, append these settings to `.postgresql/postgresql.conf`. Substitute the absolute path printed by `pwd` for `/path/to/backend`.
+
+```ini
+listen_addresses = '127.0.0.1'
+port = 5433
+unix_socket_directories = '/path/to/backend/.postgresql'
+password_encryption = 'scram-sha-256'
+```
+
+In the new cluster's `.postgresql/pg_hba.conf`, use only these two access rules.
+
+```text
+local all all peer
+host devlaunch devlaunch_user 127.0.0.1/32 scram-sha-256
+```
+
+The administrator uses the private Unix socket and the local operating system identity. Django uses IPv4 loopback and [SCRAM password authentication](https://www.postgresql.org/docs/16/auth-password.html). No other TCP database or role matches these rules. [Trust authentication](https://www.postgresql.org/docs/16/auth-trust.html) would skip the password check.
+
+```bash
+pg_ctl -D "$PWD/.postgresql" -l "$PWD/.postgresql/server.log" -w start
+psql -X -w -h "$PWD/.postgresql" -p 5433 -d postgres
+```
+
+Check for name collisions before creating anything. If either name exists, stop and confirm ownership. Do not reset an existing password.
+
+```sql
+SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = 'devlaunch_user') AS role_exists,
+       EXISTS (SELECT FROM pg_database WHERE datname = 'devlaunch') AS database_exists;
+```
+
+Only if both are false, run the following in psql. At the hidden password prompts, use the value from the private file. Avoid putting the password in a shell command or SQL history.
+
+```sql
+\set ON_ERROR_STOP on
+SET password_encryption = 'scram-sha-256';
+CREATE ROLE devlaunch_user LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+\password devlaunch_user
+CREATE DATABASE devlaunch;
+REVOKE ALL ON DATABASE devlaunch FROM PUBLIC;
+GRANT CONNECT ON DATABASE devlaunch TO devlaunch_user;
+\connect devlaunch
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO devlaunch_user;
+\quit
+```
+
+The administrator retains ownership. The app can connect and look up objects in the public schema. Creating tables is outside this step. Revisit schema privileges when migrations are approved.
+
+## Verify the connection
+
+```bash
+python manage.py check
+python manage.py shell -c "from django.db import connection; c = connection.cursor(); c.execute('SELECT 1, current_database()'); print(connection.vendor, c.fetchone()); c.close()"
+```
+
+Expect `postgresql (1, 'devlaunch')`. Django's ordinary system check can pass even if the database is offline. Opening a cursor makes Django's PostgreSQL backend ask Psycopg to connect. Psycopg uses the PostgreSQL client library to authenticate and exchange queries and results. It converts the returned integer and text to Python values. A failed connection raises an error. There is no SQLite fallback.
+
+With a working database, start Django locally with `python manage.py runserver 127.0.0.1:8000 --noreload`. Open <http://127.0.0.1:8000/> in debug mode to see Django's installation page. Pending migration warnings are expected. Stop the server with Ctrl+C and leave the environment with `deactivate`.
+
+## Read the project
+
+The outer `backend/` is the command directory. The inner `backend/` is a Python package. Future apps will each sit next to `manage.py` as shown in the [project structure](../docs/architecture/PROJECT_STRUCTURE.md).
+
+| File relative to this directory | Purpose |
+|---|---|
+| `manage.py` | Selects `backend.settings` and dispatches commands such as `check` and `runserver`. |
+| `backend/__init__.py` | Marks the inner directory as an importable Python package. |
+| `backend/settings.py` | Defines installed apps, middleware, templates, hosts and local settings. |
+| `backend/urls.py` | Maps paths to views. Only Django's generated admin route exists. Using the admin requires database setup. |
+| `backend/wsgi.py` | Exposes the synchronous application used by the current development server. |
+| `backend/asgi.py` | Exposes the asynchronous application for ASGI servers. WebSocket support is future work. |
+
+## Follow a request
+
+1. `python manage.py runserver` loads settings, initializes Django's app registry (including `rest_framework`), runs checks and starts the WSGI server.
+2. A browser sends `GET /`. Django builds a request and runs middleware for tasks such as host validation and session handling.
+3. Django looks for a matching path in `backend.urls`. A matching view would normally build the response. With debug enabled and only the generated admin route present, Django shows its installation page at the unmatched root path.
+4. The response passes back through middleware and the server sends HTML with status 200. This verifies startup and routing. This page does not exercise the database, a DevLaunch API or a login flow.
+
+See the [development log](../docs/DEVELOPMENT_PROGRESS.md) for the dependency choices, initialization commands and test evidence.
