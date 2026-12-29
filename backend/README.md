@@ -1,8 +1,8 @@
 # DevLaunch backend
 
-Django and Django REST Framework (DRF) use PostgreSQL 16 for local development. There are no DevLaunch apps or API endpoints yet.
+Django and Django REST Framework (DRF) use PostgreSQL 16 for local development. The `core` and `users` apps are registered. There are no DevLaunch API endpoints yet.
 
-**Do not generate or apply migrations yet.** Django must know which model represents a user before it creates the initial relationships. Ignore the development server's migration suggestion for this step.
+**Module 1, Step 4 complete.** This checkout has 19 migrations applied and 11 tables. Check status with `python manage.py showmigrations` and `python manage.py migrate --plan`. The local database uses Django User and a one-to-one UserProfile.
 
 ## Run this checkout
 
@@ -119,7 +119,7 @@ GRANT USAGE ON SCHEMA public TO devlaunch_user;
 \quit
 ```
 
-The administrator retains ownership. The app can connect and look up objects in the public schema. Creating tables is outside this step. Revisit schema privileges when migrations are approved.
+The administrator owns the database. For an approved fresh setup, inspect `python manage.py migrate --plan` before applying the existing migration files. The local application role needs temporary CREATE on the public schema for initial table creation. The administrator granted this only around `python manage.py migrate` and immediately revoked it. The application role owns its tables. See the [Step 4 command log](../docs/DEVELOPMENT_PROGRESS.md#step-4-command-log).
 
 ## Verify the connection
 
@@ -130,11 +130,11 @@ python manage.py shell -c "from django.db import connection; c = connection.curs
 
 Expect `postgresql (1, 'devlaunch')`. Django's ordinary system check can pass even if the database is offline. Opening a cursor makes Django's PostgreSQL backend ask Psycopg to connect. Psycopg uses the PostgreSQL client library to authenticate and exchange queries and results. It converts the returned integer and text to Python values. A failed connection raises an error. There is no SQLite fallback.
 
-With a working database, start Django locally with `python manage.py runserver 127.0.0.1:8000 --noreload`. Open <http://127.0.0.1:8000/> in debug mode to see Django's installation page. Pending migration warnings are expected. Stop the server with Ctrl+C and leave the environment with `deactivate`.
+With a working database, start Django locally with `python manage.py runserver 127.0.0.1:8000 --noreload`. Open <http://127.0.0.1:8000/> in debug mode to see Django's installation page. This checkout should show no pending migrations. Stop the server with Ctrl+C and leave the environment with `deactivate`.
 
 ## Read the project
 
-The outer `backend/` is the command directory. The inner `backend/` is a Python package. Future apps will each sit next to `manage.py` as shown in the [project structure](../docs/architecture/PROJECT_STRUCTURE.md).
+The outer `backend/` is the command directory. The inner `backend/` is a Python package. Apps sit next to `manage.py` as shown in the [project structure](../docs/architecture/PROJECT_STRUCTURE.md).
 
 | File relative to this directory | Purpose |
 |---|---|
@@ -144,6 +144,20 @@ The outer `backend/` is the command directory. The inner `backend/` is a Python 
 | `backend/urls.py` | Maps paths to views. Only Django's generated admin route exists. Using the admin requires database setup. |
 | `backend/wsgi.py` | Exposes the synchronous application used by the current development server. |
 | `backend/asgi.py` | Exposes the asynchronous application for ASGI servers. WebSocket support is future work. |
+| `core/` | App reserved for shared code. |
+| `users/` | UserProfile model, read-only profile serializer, profile admin and tests. |
+
+## Create your own administrator
+
+Run `python manage.py createsuperuser` from this directory with the virtual environment active. Enter **the same normalized email at both the Username and Email address prompts**. Trim whitespace, apply Django username normalization and lowercase the entire address. Choose an email of at most 150 characters containing only Django username characters. Letters, digits and `@ . + - _` are supported. For example, `alex+lab@example.com` works and `a!b@example.com` does not. Enter the password at the hidden prompts.
+
+Use that username to sign in at `/admin/`. The standard command creates only a Django User. Add a profile separately if needed. Django Admin does not enforce matching email and username fields. Keep them synchronized and never mark an address verified without proof of ownership.
+
+## Run tests
+
+For database-free tests use `python manage.py test users.tests.UserProfileTests`. The private development role cannot create databases and its TCP access is limited to `devlaunch`. Use an isolated test database with an authorized test role. The [Step 4 log](../docs/DEVELOPMENT_PROGRESS.md#step-4-command-log) records the command used on this private checkout, including the check for an existing test database. Only run trusted local code with the private cluster owner.
+
+Review the [coding standards](../docs/CODING_STANDARDS.md) and [future authentication rules](../docs/architecture/API_CONTRACT.md#identity-decisions-before-registration) before implementing account APIs.
 
 ## Follow a request
 
