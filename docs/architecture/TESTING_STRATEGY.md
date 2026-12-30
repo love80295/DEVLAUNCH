@@ -33,7 +33,7 @@ A fast test can detect a bad reward formula. A real PostgreSQL race test must pr
 - **Lab Validator (`lab-content/validator/`)**: Confirms broken `lab.yaml` manifests are caught cleanly.
 
 ### 2.2 Backend API Integration Tests (`backend/tests/integration/`, Pytest + DRF)
-- **Auth & CSRF**: Unverified users blocked from `/open`; missing `X-CSRFToken` rejected with `403`; login sets `HttpOnly` + `SameSite=Lax` cookies; password reset tokens expire cleanly.
+- **Auth & CSRF**: Unverified users blocked from `/open`; missing `X-CSRFToken` rejected with `403`; test Simple JWT expiry and revocation and require secure cookie settings for cookie-based credentials; password reset tokens expire cleanly.
 - **Cross-User Isolation (IDOR)**: User B receives `403`/`404` when requesting User A's workspace, files, submissions, or AI conversation.
 - **Rate Limits & 1-Workspace Policy**: Attempt reset returns `429` after `5/hr`; opening Lab B automatically snapshots & stops running Lab A.
 - **Admin Gates**: Normal learners blocked from `/api/v1/admin/*`; publishing a `LabVersion` without successful CI or review fails with `409`. Reviewers cannot publish, archive, monitor hosts or terminate workspaces.
@@ -81,8 +81,8 @@ A fast test can detect a bad reward formula. A real PostgreSQL race test must pr
 | Phase | Minimum evidence before the next approval |
 |---|---|
 | 0 | Documentation audit and open decisions. No application tests yet. |
-| 1 | Clean database creation with the custom user, health, shell render, Compose and CI checks. |
-| 2 | Anonymous login CSRF, rotated token, reset expiry, logout, throttles, profile ownership and safe catalogue fields. |
+| 1 | Clean database creation with Django User, unique profile ownership, cascade deletion, role and plan checks, health, shell render, Compose and CI checks. |
+| 2 | Concurrent mixed-case email registration, atomic account and profile creation, missing profiles, privileged input rejection, anonymous login CSRF, rotated token, reset expiry, logout, throttles, profile ownership and safe catalogue fields. |
 | 3 | One reviewed Django bundle, reproducible intended failure and reference pass, version and publication gates. |
 | 4 | File containment, PTY, preview, idle, host limits, Vite fixture, SQLite resume and failed switch recovery. |
 | 5 | Pytest submission loop, expected test inventory, timeout and crash recovery, signed callback replay, documented grader visibility. |

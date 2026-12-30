@@ -6,9 +6,11 @@
 
 ## 1. Read the contract
 
-Unless marked public, calls require an active verified session. Check ownership on **every** workspace, file, attempt, interaction, submission and socket. Derive the user from the session. A role or resource ID in a request cannot confer access. Examples abbreviate UUIDs.
+**Implementation status.** These routes are planned. The backend currently uses Django's built-in User and a separate [UserProfile](DATABASE_DESIGN.md#22-users_userprofile-userprofile). Account IDs in these examples are integers. UUIDs for other resources remain unchanged. Simple JWT is approved for the future API. Earlier session-cookie examples describe the original browser design. Token delivery, refresh and revocation details remain open.
 
-- Keep `sessionid` and `csrftoken` host-only on the app, Secure, HttpOnly and SameSite=Lax. Use the masked `csrf_token` in the existing bootstrap response as the `X-CSRFToken` header for unsafe browser requests, including anonymous login. Refresh it after login rotates the secret. Never send it to a preview host.
+Unless marked public, calls require an authenticated, active account with a verified profile. Check ownership on **every** workspace, file, attempt, interaction, submission and socket. Derive the user from authenticated credentials. A role or resource ID in a request cannot confer access. Examples abbreviate UUIDs.
+
+- For Django session routes, keep `sessionid` and `csrftoken` host-only on the app, Secure, HttpOnly and SameSite=Lax. Use the masked `csrf_token` in the existing bootstrap response as the `X-CSRFToken` header for unsafe browser requests, including anonymous login. Refresh it after login rotates the secret. Never send it to a preview host.
 - For sockets, request a scoped, single-use, 30-second ticket, then connect over WSS. Strip query strings from logs. Preview authentication is separate.
 - Business API errors use this envelope. Proxy and handshake failures can have different formats.
 
@@ -23,7 +25,7 @@ Unless marked public, calls require an active verified session. Check ownership 
 }
 ```
 
-### How an authenticated save works
+### How an authenticated save works in the original cookie example
 
 ```mermaid
 flowchart TD
@@ -48,6 +50,21 @@ The cookie identifies the session. The CSRF header protects a browser write. Own
 
 ## 2. Authentication Endpoints (`/api/v1/auth/*`)
 
+### Identity decisions before registration
+
+**Approved in Module 1, Step 4.** Use the built-in Django User, manager and authentication backend. The user supplies one email address. The following rules describe future API behavior. Only the underlying schema is installed.
+
+1. Trim surrounding whitespace, apply Django's `User.normalize_username()` (Unicode NFKC), then lowercase the whole address. Use the same operation on registration, login, recovery, imports and any future address change. Preserve dots and plus tags. For example, ` Alex+Lab@Example.COM ` becomes `alex+lab@example.com`.
+2. Require a valid email that also passes [Django username validation](https://docs.djangoproject.com/en/5.2/ref/contrib/auth/#django.contrib.auth.models.User.username). Limit the normalized value to 150 characters and reject unsupported characters. For example, `a!b@example.com` is a valid email that fails username validation. Return a validation error for incompatible addresses. Never truncate them.
+3. Set both `username` and `email` to that exact value. Django's email normalization alone only lowercases the domain. Use the built-in password validators and `set_password()` (also used by the standard password workflow). Keep passwords write-only. Create User and UserProfile together in `transaction.atomic()`. Accept no role, plan, verification or Django permission flags from public input.
+4. PostgreSQL enforces `UNIQUE(username)`. If simultaneous requests claim the same normalized username, handle that specific uniqueness error after rollback. Other integrity failures must remain visible. The proposed 409 response still needs account-disclosure review.
+5. Call `authenticate(username=normalized_email, password=password)`. Check the account is active, the two stored fields match the normalized address, and the profile exists and is verified before issuing tokens. Use the same canonical username for recovery. Change both fields together and clear verification whenever an address changes.
+6. Django Admin, `createsuperuser` and raw ORM writes do not automatically enforce this convention. Enter the same normalized email in both prompts when creating a superuser. Keep these fields synchronized on manual edits. Do not use arbitrary admin edits for product email changes. Before enabling product login, audit accounts created outside signup and restrict paths that bypass verification. The email column alone permits duplicates.
+
+**Simple JWT** is selected for DRF in [ADR-13](ARCHITECTURAL_DECISIONS.md#adr-13-email-login-and-simple-jwt). Decide token transport, storage, expiry, refresh rotation, revocation, CSRF and socket/preview integration in the authentication module. Django Admin keeps its standard sessions. No JWT package, authentication endpoints or token configuration have been added.
+
+The current read-only profile serializer returns profile ID, user ID, role, plan, verification status and timestamps. The display name in the planned registration payload still requires future profile work.
+
 > **Plain English:** Used on Login, Register, Verify Email, and Forgot Password pages.
 
 ### Alex registers and signs in
@@ -68,12 +85,12 @@ sequenceDiagram
     R->>D: POST auth/verify-email with token and CSRF
     D-->>R: Email verified
     R->>D: POST auth/login with credentials and CSRF
-    D-->>R: Session cookie and rotated CSRF cookie
-    R->>D: Refresh CSRF token and GET auth/me
+    D-->>R: Simple JWT credentials after verification
+    R->>D: Authenticated GET auth/me
     D-->>R: User and profile
 ```
 
-Alex can register on a laptop and follow the link in another browser. Bootstrap CSRF in that browser too. Visiting the link displays a confirmation page. Its POST consumes the purpose-bound token once. Verification expires in 24 hours, password reset in one hour. A successful reset invalidates old sessions. Logout revokes the session, socket access and related preview grants.
+Alex can register on a laptop and follow the link in another browser. Bootstrap CSRF in that browser too. Visiting the link displays a confirmation page. Its POST consumes the purpose-bound token once. Verification expires in 24 hours, password reset in one hour. A successful reset must invalidate old credentials. Logout must revoke refresh, socket and related preview access. Define how outstanding access tokens are invalidated before rollout.
 
 Use explicit CSRF protection for unauthenticated writes. DRF session authentication alone checks authenticated requests. Its default permission failure can be 403. Test and normalize the promised 401/403 distinctions. See [DRF authentication](https://www.django-rest-framework.org/api-guide/authentication/) and [Django CSRF](https://docs.djangoproject.com/en/5.2/ref/csrf/).
 
@@ -96,7 +113,7 @@ Use explicit CSRF protection for unauthenticated writes. DRF session authenticat
 - **Response `201`**:
 ```json
 {
-  "user": { "id": "019412a0-...", "email": "alex@example.com", "role": "learner", "is_email_verified": false },
+  "user": { "id": 1, "email": "alex@example.com", "role": "learner", "is_email_verified": false },
   "message": "Verification email sent. Please check your inbox."
 }
 ```
@@ -116,19 +133,19 @@ Use explicit CSRF protection for unauthenticated writes. DRF session authenticat
 
 ### `POST /api/v1/auth/login`
 - **Who can call:** Public (Rate limit: **10 per 15 min**)
-- **What it does:** Checks email + password (and ensures email is verified) and sets the `HttpOnly`, `Secure`, `SameSite=Lax` `sessionid` cookie.
+- **What it does:** Authenticates the normalized email and password and checks verification before issuing Simple JWT credentials. The example shows account data only. Token transport is pending.
 - **Request**: `{"email": "alex@example.com", "password": "StrongPassword!2026"}`
 - **Response `200`**:
 ```json
 {
-  "user": { "id": "019412a0-...", "email": "alex@example.com", "role": "learner", "plan_tier": "free_beta", "is_email_verified": true }
+  "user": { "id": 1, "email": "alex@example.com", "role": "learner", "plan_tier": "free_beta", "is_email_verified": true }
 }
 ```
 - **Errors**: `401 INVALID_CREDENTIALS`, `403 EMAIL_NOT_VERIFIED`, `429 RATE_LIMITED`.
 
 ### `POST /api/v1/auth/logout`
 - **Who can call:** Logged-in user + CSRF
-- **Response `204`**: Destroys server session in Redis/DB and clears cookie.
+- **Response `204`**: Revokes further refresh and clears client credentials. The revocation mechanism is pending.
 
 ### `POST /api/v1/auth/password-reset/request` & `POST /api/v1/auth/password-reset/confirm`
 - **Who can call:** Public (Request rate limit: **3 per 15 min**)

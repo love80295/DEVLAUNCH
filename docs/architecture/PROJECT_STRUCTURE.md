@@ -1,12 +1,12 @@
-# DevLaunch — Proposed Project Structure
+# DevLaunch — Project Structure
 
 [Guide](../README.md) · [Glossary](GLOSSARY.md) · [Review and open decisions](ARCHITECTURE_REVIEW_REPORT.md)
 
 ---
 
-## 1. How to read the proposed tree
+## 1. Current scope and planned components
 
-Only the documentation exists in this workspace. The trees below describe future ownership. A directory boundary organizes code. Separate machines, credentials and network rules enforce isolation.
+The repository currently contains `docs/`, `backend/`, `.gitignore` and `README.md`. Section 3.2 shows the [working backend](../../backend/README.md). Other components in the diagram and trees are future work. A directory boundary organizes code. Separate machines, credentials and network rules enforce isolation.
 
 ```mermaid
 flowchart LR
@@ -32,12 +32,13 @@ Everything lives inside **one monorepo (`DevLaunch/`)** so updating an API contr
 
 ---
 
-## 2. Top-Level Repository Tree
+## 2. Planned repository tree
 
 ```text
 DevLaunch/
 ├── docs/
 │   ├── README.md                     # Reading order and quick glossary
+│   ├── DEVELOPMENT_PROGRESS.md        # Implementation status and checks
 │   ├── assets/diagrams/              # Documentation visuals
 │   └── architecture/                 # Design documents, glossary and review
 ├── frontend/                         # React + TypeScript + Vite SPA
@@ -47,6 +48,7 @@ DevLaunch/
 ├── lab-content/                      # 40 Git-versioned Labs + CI Validator CLI
 ├── infrastructure/                   # Docker Compose, Caddy, Terraform/Ansible, Monitoring
 ├── .github/workflows/                # Automated CI tests, lab checks & image builds
+├── .gitignore                        # Local environments, secrets and build output
 ├── Makefile                          # Helpful one-line commands (`make up`, `make test`)
 └── README.md
 ```
@@ -86,27 +88,43 @@ frontend/
 ├── package.json, tsconfig.json, vite.config.ts
 ```
 
-### 3.2 `backend/` — Django Modular Monolith Control Plane
+### 3.2 `backend/` — Django project
+
+The outer directory is the working directory. The inner package holds project-wide settings and entry points. Step 4 adds the first profile migration in `users/migrations/0001_initial.py`. Django supplies the other migrations.
+
 ```text
 backend/
-├── config/
-│   ├── settings/{base,local,test,production}.py
-│   ├── asgi.py                       # Uvicorn ASGI entry (HTTP + Channels WebSockets)
-│   ├── celery.py                     # Celery queues (control vs evaluations)
-│   └── urls.py
-├── apps/
-│   ├── core/                         # Healthcheck, Redis locks, S3 presigner, AuditLog
-│   ├── accounts/                     # User, UserProfile, AuthToken, login/CSRF endpoints
-│   ├── curriculum/                   # Track, Lab, LabVersion, sync_labs CLI, Admin review
-│   ├── workspaces/                   # LabAttempt, Workspace, scheduler, PTY Consumer, Preview Auth
-│   ├── submissions/                  # Submission, EvaluationResult, eval dispatch & callback
-│   ├── mentor/                       # AIConversation, AIInteraction, scrubber, LLM adapters
-│   └── gamification/                 # XPTransaction, Achievement, UserAchievement, streaks
-├── tests/                            # Pytest suite mirroring apps/* + integration/security tests
+├── .venv/                 # Local only
+├── .postgresql/           # Private local data, excluded from Git
+├── backend/
+│   ├── __init__.py
+│   ├── settings.py
+│   ├── urls.py
+│   ├── asgi.py
+│   └── wsgi.py
+├── core/                  # Registered, no shared functionality yet
+├── users/                 # UserProfile, read-only serializer, admin and tests
 ├── manage.py
-└── pyproject.toml
+├── requirements.txt
+├── .env                   # Local only, excluded from Git
+├── .env.example
+└── README.md
 ```
-**Important Boundary Rule:** Django modules inside `backend/apps/` call each other's public `services.py` functions (e.g., `submissions` calls `gamification.services.award_lab_completion_xp()`) rather than reaching across apps to modify models directly.
+
+Only `core` and `users` exist so far. The table includes planned responsibilities.
+
+| Directory | Responsibility |
+|---|---|
+| `backend/core/` | Shared utilities, health checks and audit logging |
+| `backend/users/` | DevLaunch profiles linked to Django User and future authentication APIs |
+| `backend/labs/` | Tracks, labs, lab versions and publication |
+| `backend/attempts/` | Lab attempts, pinned versions and attempt lifecycle |
+| `backend/workspaces/` | Isolated environments, terminal and preview |
+| `backend/submissions/` | Submissions, evaluation dispatch and results |
+| `backend/mentor/` | AI conversations and hints |
+| `backend/progress/` | XP, completions, achievements and leaderboard |
+
+Keep writes within the owning app. For example, `submissions` calls `progress.services.award_lab_completion_xp()` to record a reward. See [ADR-01](ARCHITECTURAL_DECISIONS.md) for the shared transaction boundary.
 
 ### 3.3 `workspace-engine/` — Container Host Agent & Base Images
 ```text
@@ -175,6 +193,6 @@ infrastructure/
 
 ## 4. Trace a change before choosing a folder
 
-For a new Django lab, the content author supplies `lab.yaml`, instructions, expected output, starter, public and hidden tests, hint guidelines and solution. The validator checks the bundle. Curriculum stores a pinned version. The agent receives only starter and public assets. Evaluation receives the selected official tests. The solution stays with authorized validation and review.
+For a new Django lab, the content author supplies `lab.yaml`, instructions, expected output, starter, public and hidden tests, hint guidelines and solution. The validator checks the bundle. The `labs` app stores the version that `attempts` pins. The agent receives only starter and public assets. Evaluation receives the selected official tests. The solution stays with authorized validation and review.
 
 For a changed result field, start with the [API contract](API_CONTRACT.md). Check the worker's output schema, Django's callback validator, the learner-safe serializer and the frontend result type together. One shared example should pass through all four. Keep the backend independent of worker credentials and avoid importing Django models in either engine.

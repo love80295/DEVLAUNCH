@@ -91,31 +91,34 @@ A refetch can update the lab title while Alex is typing. Keeping unsaved text in
   2. Live Preview requests (`*.preview.devlaunch.dev`) pause for a split second so Caddy can ask Django (`GET /internal/preview-auth`): *"Does this browser user actually own this running container?"* If yes, Caddy forwards the page and Vite hot-reload WebSocket through the host agent to the authorized lab port.
 
 ### 2.3 Django backend (`backend/` — Modular Monolith)
-The backend keeps business rules in **one Django project** with seven modules in `backend/apps/`. This lets a single developer use one deployment and share transactions.
+The [project package](PROJECT_STRUCTURE.md) is `backend/backend/`. The eight planned apps will sit beside `backend/manage.py` and share one deployment and database transaction boundary.
 
 ```mermaid
 flowchart TB
-    API["DRF views and Channels consumers"] --> Auth["accounts"]
+    API["DRF views and Channels consumers"] --> Auth["users"]
+    API --> A["attempts"]
     API --> W["workspaces"]
     API --> M["mentor"]
     API --> S["submissions"]
-    W --> L["curriculum"]
+    W --> A
+    A --> L["labs"]
     M -->|owned file reads| W
     S -->|snapshot| W
-    S -->|first pass| G["gamification"]
+    S -->|first pass| G["progress"]
     S --> C["core utilities and audit"]
 ```
 
-Arrows show selected Python calls inside one backend. For example, submissions asks workspaces for a snapshot and gamification for a reward. All modules can use core utilities. No internal HTTP hop is necessary for these calls.
+Arrows show selected Python calls inside one backend. For example, `submissions` asks `workspaces` for a snapshot and `progress` for a reward. All modules can use core utilities. No internal HTTP hop is necessary for these calls.
 
 Each module owns its tables and exposes Python functions through `services.py`.
 1. **`core`**: Shared utilities—health check (`/api/v1/health`), Redis distributed locks, S3 presigned URL helper, rate limiters, and `AuditLog`.
-2. **`accounts`**: User signup, email verification, password reset, `HttpOnly` cookie sessions, CSRF protection, and `UserProfile`.
-3. **`curriculum`**: Tracks (`react`, `django`), Labs, immutable `LabVersion` snapshots, Git sync command, and Admin/Reviewer publishing workflow.
-4. **`workspaces`**: Enforces the **1 active workspace per user** rule, assigns containers to the least-busy Workspace VM, proxies File Editor saves, bridges `xterm.js` terminal WebSockets via **Django Channels (ASGI)**, and runs the 20-min idle sleep & 14-day snapshot cleanup jobs.
-5. **`submissions`**: Packages submission snapshots, puts grading jobs on the Redis queue, receives signed grading scorecards (`POST /internal/evaluations/{id}/result`), pushes live updates over WebSocket, and handles stuck jobs.
-6. **`mentor`**: Atomically enforces the **5 AI hints per attempt** cap in PostgreSQL, blocks sensitive paths and screens for keys before sending code to the LLM, formats progressive hints (Level 1→5) with **Pydantic v2**, and lets you swap between OpenAI, Anthropic, or Google Gemini.
-7. **`gamification`**: Credits XP **once per lab** on first pass (never duplicating XP on retries), updates daily streaks, and unlocks achievement badges.
+2. **`users`**: Django User with a one-to-one `UserProfile`. Signup, verification and password reset are planned. Future API login uses [normalized email and Simple JWT](API_CONTRACT.md#identity-decisions-before-registration). Django Admin retains session login. Earlier browser session examples need updated token transport details.
+3. **`labs`**: Tracks (`react`, `django`), Labs, immutable `LabVersion` snapshots, Git sync command, and Admin/Reviewer publishing workflow.
+4. **`attempts`** owns `LabAttempt`, pins the selected lab version and tracks attempts through completion or reset.
+5. **`workspaces`**: Enforces the **1 active workspace per user** rule, assigns containers to the least-busy Workspace VM, proxies File Editor saves, bridges `xterm.js` terminal WebSockets via **Django Channels (ASGI)**, and runs the 20-min idle sleep & 14-day snapshot cleanup jobs.
+6. **`submissions`**: Packages submission snapshots, puts grading jobs on the Redis queue, receives signed grading scorecards (`POST /internal/evaluations/{id}/result`), pushes live updates over WebSocket, and handles stuck jobs.
+7. **`mentor`**: Atomically enforces the **5 AI hints per attempt** cap in PostgreSQL, blocks sensitive paths and screens for keys before sending code to the LLM, formats progressive hints (Level 1→5) with **Pydantic v2**, and lets you swap between OpenAI, Anthropic, or Google Gemini.
+8. **`progress`** records completions, credits XP **once per lab** on first pass, updates streaks, unlocks badges and provides the leaderboard.
 
 ### 2.4 Workspace Host Agent (`workspace-engine/`)
 - **What it is**: A small Python FastAPI service running on each dedicated Workspace VM.

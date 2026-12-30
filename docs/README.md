@@ -2,7 +2,7 @@
 
 DevLaunch lets a learner fix a real bug in a React or Django project from a browser. The learner can edit several files, run the app, inspect a preview and ask for five progressive hints per attempt. A separate grading run checks a frozen copy. The first pass of each lab earns XP.
 
-**Phase 0 · design only.** The architecture describes planned behavior. Start with the [review report](architecture/ARCHITECTURE_REVIEW_REPORT.md) for decisions that still need approval. The launch target is 20 React and 20 Django labs. Prove the whole journey with one Django lab first.
+**Module 1, Step 4 · Initial migrations applied and verified.** Follow the [coding standards](CODING_STANDARDS.md). See [development progress](DEVELOPMENT_PROGRESS.md) for verified work and [backend setup](../backend/README.md) to run it. The architecture describes the planned product. Start with the [review report](architecture/ARCHITECTURE_REVIEW_REPORT.md) for decisions that still need approval. The launch target is 20 React and 20 Django labs. Prove the whole journey with one Django lab first.
 
 ## Follow a submission
 
@@ -35,7 +35,7 @@ Follow the arrows from the IDE. Django decides who can submit. The agent capture
 | 7 | [Workspace](architecture/WORKSPACE_ARCHITECTURE.md) | How do files, terminal, preview and recovery work? |
 | 8 | [Evaluation](architecture/EVALUATION_ENGINE.md) | What counts as a pass and how do retries affect XP? |
 | 9 | [AI mentor](architecture/AI_MENTOR_ARCHITECTURE.md) | When does a hint count and what leaves DevLaunch? |
-| 10 | [Proposed project structure](architecture/PROJECT_STRUCTURE.md) | Where would a feature live? |
+| 10 | [Project structure](architecture/PROJECT_STRUCTURE.md) | Where would a feature live? |
 | 11 | [Testing strategy](architecture/TESTING_STRATEGY.md) | What evidence would support each claim? |
 | 12 | [Deployment](architecture/DEPLOYMENT_ARCHITECTURE.md) | What changes between a laptop, staging and beta? |
 | 13 | [Roadmap](architecture/DEVELOPMENT_ROADMAP.md) | What is the smallest useful milestone at each phase? |
@@ -44,7 +44,7 @@ Follow the arrows from the IDE. Django decides who can submit. The agent capture
 
 ## Decisions to keep in mind
 
-- **One Django project, three server roles.** The seven Django modules share transactions. Workspace and evaluation machines run untrusted code away from the database. Hardened Docker is for local development. Production requires gVisor.
+- **One Django project, three server roles.** The eight planned Django apps can share transactions. Workspace and evaluation machines run untrusted code away from the database. Hardened Docker is for local development. Production requires gVisor.
 - **One active workspace per learner.** Live files belong to `/workspace`. A successful stop produces a 14-day recovery copy. Each submission has its own 90-day copy.
 - **Stable grading rules.** Pin a lab version, use prebuilt dependencies and grade against that version's official tests. The [hidden-test limitation](architecture/EVALUATION_ENGINE.md) is a release concern.
 - **Separate browser origins.** Caddy routes HTTPS and WebSockets. Django controls sessions, short-lived tickets and preview access.

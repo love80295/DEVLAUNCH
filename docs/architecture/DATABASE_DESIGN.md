@@ -23,7 +23,7 @@ Instead of trying to memorize 16 tables at once, group them into **5 simple ques
 
 ```mermaid
 erDiagram
-    User ||--|| UserProfile : has
+    User ||--o| UserProfile : has
     User ||--o{ AuthToken : receives
     Track |o--o{ UserProfile : preferred_by
     Track ||--o{ Lab : contains
@@ -65,7 +65,6 @@ One attempt can have many submissions and one chat. A queued submission has no s
 ### Quick Jargon Translator (Terms Used Below)
 - **`UUID` (Primary Key)**: A random-looking unique ID (like `019412a0-...`) instead of predictable numbers `1, 2, 3`, which still requires an ownership check.
 - **`TIMESTAMPTZ`**: A date+time stored safely in UTC timezone.
-- **`CITEXT`**: Text that ignores uppercase/lowercase (`Alex@Mail.com` and `alex@mail.com` are treated as the exact same email).
 - **`JSONB`**: Structured JSON stored inside a column (great for flexible lists like acceptance criteria or test results).
 - **`Partial Unique Index`**: A smart database rule that enforces uniqueness *only when a condition is true* (for example: *"Allow many stopped workspaces for a user in history, but strictly ONLY ONE `running` workspace at a time!"*).
 
@@ -73,30 +72,79 @@ One attempt can have many submissions and one chat. A queued submission has no s
 
 ## 2. Table-by-Table Breakdown (Every Table Explained Simply)
 
+The [Django app layout](PROJECT_STRUCTURE.md) determines where models live. Django owns `auth_user`. The `users` app owns `users_userprofile` and the future token model. Other table names remain design references. `labs` owns `curriculum_*`, `attempts` owns `workspaces_lab_attempt` and `progress` owns `gamification_*`.
+
+### Initial PostgreSQL schema
+
+Module 1, Step 4 applied 19 migrations. These are the 11 tables and columns observed in the local public schema. Later product tables in this document remain planned.
+
+| Table | Columns | Purpose |
+|---|---|---|
+| `auth_user` | id, password, last_login, is_superuser, username, first_name, last_name, email, is_staff, is_active, date_joined | Django accounts |
+| `users_userprofile` | id, role, plan_tier, is_email_verified, created_at, updated_at, user_id | DevLaunch account details |
+| `auth_group` | id, name | Named permission groups |
+| `auth_permission` | id, name, content_type_id, codename | Permissions for each model |
+| `auth_group_permissions` | id, group_id, permission_id | Group grants |
+| `auth_user_groups` | id, user_id, group_id | Group membership |
+| `auth_user_user_permissions` | id, user_id, permission_id | Direct user grants |
+| `django_admin_log` | id, action_time, object_id, object_repr, action_flag, change_message, content_type_id, user_id | Admin changes |
+| `django_content_type` | id, app_label, model | Registered model types |
+| `django_migrations` | id, app, name, applied | Applied migration history |
+| `django_session` | session_key, session_data, expire_date | Django sessions, including Admin |
+
+PostgreSQL validated `UNIQUE(username)` and five profile constraints. The profile has a UUID primary key, a unique integer account link, a foreign key to `auth_user.id`, and checks named `profile_valid_role` and `profile_valid_plan`. All seven profile columns require values. Django supplies the defaults and timestamps on save. The foreign key is initially deferred, so PostgreSQL checks it at transaction commit. Django handles the cascade on ORM deletion.
+
 ### Group 1: Users & Login Security
 
-#### 2.1 `accounts_user` (`User`)
-**What it is:** The core login account for every learner, reviewer, and admin. (No GitHub username needed—just email and password.)
+#### 2.1 `auth_user` (`User`)
 
-| Column | Type | Rules | Plain-English Purpose |
+Use [Django's built-in User](https://docs.djangoproject.com/en/5.2/ref/contrib/auth/) with its standard manager, admin and permissions. The former `accounts_user` design was replaced before any tables existed. No data was converted. All account references, including review, audit and achievement links, use integer user IDs. Other resource UUIDs are unchanged.
+
+| Column | PostgreSQL type | Purpose |
+|---|---|---|
+| `id` | `INTEGER` | Django's automatic primary key. |
+| `username` | `VARCHAR(150)` | Required, unique. Use the normalized email as the login name. |
+| `email` | `VARCHAR(254)` | Django allows blanks and duplicates. The [approved signup policy](API_CONTRACT.md#identity-decisions-before-registration) requires the normalized username value in this column too. |
+| `password` | `VARCHAR(128)` | Django's encoded password. New hashes use Argon2id. |
+| `first_name`, `last_name` | `VARCHAR(150)` | Optional built-in names. |
+| `is_active`, `is_staff`, `is_superuser` | `BOOLEAN` | Account access, admin entry and full Django permissions. |
+| `date_joined`, `last_login` | `TIMESTAMPTZ` | Account creation time and most recent login. |
+
+Django manages group and individual permissions through its own linking tables. The current model needs no PostgreSQL `citext` extension.
+
+#### 2.2 `users_userprofile` (`UserProfile`)
+
+This table replaces the proposed `accounts_user_profile`. It keeps DevLaunch data separate from authentication.
+
+| Column | PostgreSQL type | Rule | Purpose |
 |---|---|---|---|
-| `id` | `UUID` | Primary Key | Unique user ID |
-| `email` | `CITEXT` | Unique, Required | Login email (case-insensitive) |
-| `password` | `VARCHAR(255)` | Required | Securely hashed password (Argon2id—never plain text) |
-| `role` | `VARCHAR(20)` | `'learner'`, `'reviewer'`, `'admin'` | Controls who can review/publish labs |
-| `plan_tier` | `VARCHAR(20)` | `'free_beta'`, `'free'`, `'pro'` | Ready for future paid tiers (`free_beta` at launch) |
-| `is_email_verified` | `BOOLEAN` | Default `FALSE` | Must be `TRUE` before launching a coding container |
-| `is_active` | `BOOLEAN` | Default `TRUE` | Can disable/ban abusive accounts |
-| `is_staff` | `BOOLEAN` | Default `FALSE` | Lets admins enter Django Admin |
-| `last_login`, `created_at`, `updated_at` | `TIMESTAMPTZ` | Auto-managed | Activity and account timestamps |
+| `id` | `UUID` | Primary key | Profile ID generated by Django. |
+| `user_id` | `INTEGER` | Required, unique FK to `auth_user.id` | Connects a profile to its account. |
+| `role` | `VARCHAR(20)` | `learner` by default, `reviewer` or `admin` | Product role. |
+| `plan_tier` | `VARCHAR(20)` | `free_beta` by default, `free` or `pro` | Membership plan. |
+| `is_email_verified` | `BOOLEAN` | Default false | Verification status of the current account email. |
+| `created_at`, `updated_at` | `TIMESTAMPTZ` | Managed by Django | First save and most recent ordinary profile save. |
 
-#### 2.2 `accounts_user_profile` (`UserProfile`)
-**What it is:** Learner profile details and fast-access XP/streak totals (1-to-1 with `User`).
+A profile must belong to one account. The unique foreign key allows at most one profile per account. Django follows `profile.user` to the account and `related_name='profile'` supplies the reverse lookup. Django's `on_delete=models.CASCADE` removes the profile when the account is deleted through the ORM. Deleting a profile leaves the account in place.
 
-| Column | Type | Rules | Plain-English Purpose |
+Future registration must create both rows in one transaction. Django Admin and `createsuperuser` can create an account alone. No signal creates a profile. When a profile is missing, accessing `user.profile` raises `UserProfile.DoesNotExist`. A missing profile must grant no product privileges.
+
+Example after migrations, for an account with a profile:
+
+```python
+from django.contrib.auth.models import User
+from users.models import UserProfile
+
+user = User.objects.get(pk=1)
+profile = UserProfile.objects.get(user=user)
+print(user.profile.role)
+print(profile.user.username)
+```
+
+**Planned profile additions.** The following fields remain future work. The product requirements for onboarding, display names and progress still apply.
+
+| Column | Type | Rules | Purpose |
 |---|---|---|---|
-| `id` | `UUID` | Primary Key | Profile ID |
-| `user_id` | `UUID` | Unique FK -> `accounts_user` | Links directly to one user (deleted if user deleted) |
 | `display_name` | `VARCHAR(80)` | Required | Name shown in IDE header and dashboard |
 | `avatar_url` | `VARCHAR(500)` | Optional | Profile image URL |
 | `bio` | `VARCHAR(300)` | Default `''` | Short learner intro |
@@ -105,7 +153,6 @@ One attempt can have many submissions and one chat. A queued submission has no s
 | `total_xp` | `INTEGER` | `>= 0`, Default `0` | Cached total XP (updated in the exact same DB transaction as `XPTransaction`) |
 | `current_streak_days`, `longest_streak_days` | `INTEGER` | `>= 0`, Default `0` | Consecutive active days |
 | `last_active_date` | `DATE` | Optional | Last UTC day learner solved/worked on a lab |
-| `created_at`, `updated_at` | `TIMESTAMPTZ` | Auto-managed | Timestamps |
 
 #### 2.3 `accounts_auth_token` (`AuthToken`)
 **What it is:** Temporary one-time verification links for **"Verify Your Email"** and **"Reset Password"**.
@@ -113,7 +160,7 @@ One attempt can have many submissions and one chat. A queued submission has no s
 | Column | Type | Rules | Plain-English Purpose |
 |---|---|---|---|
 | `id` | `UUID` | Primary Key | Token row ID |
-| `user_id` | `UUID` | FK -> `accounts_user` | Who this link belongs to |
+| `user_id` | `INTEGER` | FK -> `auth_user` | Who this link belongs to |
 | `token_hash` | `CHAR(64)` | Unique, Required | SHA-256 hash of the emailed token (raw secret is never saved in DB) |
 | `purpose` | `VARCHAR(30)` | `'email_verify'` or `'password_reset'` | Prevents using a verify token as a password reset! |
 | `expires_at` | `TIMESTAMPTZ` | Required | 24h expiry for verify; 1h for password reset |
@@ -153,7 +200,7 @@ One attempt can have many submissions and one chat. A queued submission has no s
 | `source_repo_name`, `source_repo_url` | `VARCHAR` | Default `''` | Attribution for the source public repo |
 | `status` | `VARCHAR(20)` | `'draft'`, `'in_review'`, `'published'`, `'archived'` | Review workflow state |
 | `active_version_id` | `UUID` | Optional FK -> `curriculum_lab_version` | Which frozen `LabVersion` new learners get |
-| `created_by_id`, `reviewed_by_id` | `UUID` | Optional FK -> `accounts_user` | Who created and who human-reviewed it |
+| `created_by_id`, `reviewed_by_id` | `INTEGER` | Optional FK -> `auth_user` | Who created and who human-reviewed it |
 | `published_at`, `created_at`, `updated_at` | `TIMESTAMPTZ` | Auto/Nullable | Publishing & edit timestamps |
 
 #### 2.6 `curriculum_lab_version` (`LabVersion`)
@@ -194,7 +241,7 @@ One attempt can have many submissions and one chat. A queued submission has no s
 | Column | Type | Rules | Plain-English Purpose |
 |---|---|---|---|
 | `id` | `UUID` | Primary Key | Attempt ID |
-| `user_id` | `UUID` | FK -> `accounts_user` | Learner |
+| `user_id` | `INTEGER` | FK -> `auth_user` | Learner |
 | `lab_id` | `UUID` | FK -> `curriculum_lab` | Lab being solved |
 | `lab_version_id` | `UUID` | FK -> `curriculum_lab_version` (`PROTECT`) | Frozen version pinned when attempt began |
 | `attempt_number` | `INTEGER` | Unique per `(user_id, lab_id, attempt_number)` | Attempt #1, #2, #3... |
@@ -213,7 +260,7 @@ One attempt can have many submissions and one chat. A queued submission has no s
 |---|---|---|---|
 | `id` | `UUID` | Primary Key | Workspace ID |
 | `attempt_id` | `UUID` | Unique FK -> `workspaces_lab_attempt` | 1-to-1 with an attempt |
-| `user_id` | `UUID` | FK -> `accounts_user` | Owner |
+| `user_id` | `INTEGER` | FK -> `auth_user` | Owner |
 | `host_node_id`, `container_id` | `VARCHAR` | Nullable | Which Workspace VM & container ID is running right now |
 | `runtime_type` | `VARCHAR(30)` | Required | `react_vite`, `django_sqlite`, etc. |
 | `preview_token` | `VARCHAR(64)` | Unique, Required | DNS-safe prefix up to 63 characters (`pv-9f2a` in `pv-9f2a.preview.devlaunch.dev`) |
@@ -239,7 +286,7 @@ One attempt can have many submissions and one chat. A queued submission has no s
 |---|---|---|---|
 | `id` | `UUID` | Primary Key | Submission ID |
 | `attempt_id` | `UUID` | FK -> `workspaces_lab_attempt` | Parent attempt |
-| `user_id` | `UUID` | FK -> `accounts_user` | Submitter |
+| `user_id` | `INTEGER` | FK -> `auth_user` | Submitter |
 | `lab_version_id` | `UUID` | FK -> `curriculum_lab_version` (`PROTECT`) | Which official tests to run |
 | `submission_number` | `INTEGER` | Unique per `(attempt_id, submission_number)` | Submit #1, #2, #3 inside the attempt |
 | `snapshot_key`, `snapshot_checksum`, `snapshot_size_bytes` | `VARCHAR`/`CHAR`/`BIGINT` | Required | Immutable frozen S3 code snapshot (kept 90 days) |
@@ -274,7 +321,8 @@ One attempt can have many submissions and one chat. A queued submission has no s
 |---|---|---|---|
 | `id` | `UUID` | Primary Key | Conversation ID |
 | `attempt_id` | `UUID` | Unique FK -> `workspaces_lab_attempt` | 1-to-1 with attempt |
-| `user_id`, `lab_version_id` | `UUID` | FKs | Ownership & pinned lab version |
+| `user_id` | `INTEGER` | FK -> `auth_user` | Owner |
+| `lab_version_id` | `UUID` | FK -> `curriculum_lab_version` | Pinned lab version |
 | `current_hint_level` | `SMALLINT` | `0..5` | Escalates progressively with each successful hint |
 | `created_at`, `updated_at` | `TIMESTAMPTZ` | Auto-managed | Timestamps |
 
@@ -306,7 +354,7 @@ One attempt can have many submissions and one chat. A queued submission has no s
 | Column | Type | Rules | Plain-English Purpose |
 |---|---|---|---|
 | `id` | `UUID` | Primary Key | Ledger entry ID |
-| `user_id` | `UUID` | FK -> `accounts_user` | Earner |
+| `user_id` | `INTEGER` | FK -> `auth_user` | Earner |
 | `lab_id`, `attempt_id`, `submission_id` | `UUID` | Optional FKs | Which lab & passing submission earned this XP |
 | `source_type` | `VARCHAR(30)` | `'lab_completion'`, `'achievement_bonus'`, `'admin_adjustment'` | Reason for XP |
 | `amount` | `INTEGER` | `<> 0` | XP amount |
@@ -356,7 +404,7 @@ Indexes help PostgreSQL narrow a search. Validate each against actual queries an
 
 | Invariant | How to enforce or verify it |
 |---|---|
-| Identity and membership | Create the user and profile together. Enable PostgreSQL `citext` before using these email columns. Staff access and role checks are separate. A disabled account loses active access. |
+| Identity and membership | Create the user and profile together during registration. Use the unique normalized username for product email identity. Check both account fields agree. Staff access and role checks are separate. A disabled account loses active access. |
 | Version integrity | The active version must belong to its lab and pass CI and review. Pin the version from that same lab. Freeze content and artifact identities. Review metadata can change with an audit entry. Keep versioned artifacts available to pinned attempts. |
 | Duplicate columns | Derive `Workspace.user_id`, submission and conversation owner/version, interaction attempt and reward references through the parent. Validate them in the same transaction. Consider composite foreign keys if other writers are introduced. |
 | Active work | Lock the user when reserving a slot and the parent when allocating the next attempt or submission number. Preserve the existing uniqueness rules. Serialize the check for a queued/running submission and insert together. A partial unique index on active submissions per attempt would add defense in depth. |
@@ -370,7 +418,7 @@ PostgreSQL allows a check expression to evaluate to null. This is why a successf
 
 ### Supporting records and unresolved mappings
 
-The following field details complete the logical model for review. They describe proposed mappings, with no migrations created.
+The following mappings remain proposals outside the initial account schema.
 
 - `Achievement` needs a primary key, unique stable code, title, description, eligibility rule and `xp_bonus` (zero for launch). `UserAchievement` needs user and achievement foreign keys, `unlocked_at` and uniqueness on the pair. To return newly earned badges on later reads of one submission, consider a nullable triggering submission link. A timestamp alone is ambiguous.
 - `AuditLog` needs a primary key, nullable actor FK, action, target type and ID, outcome, request ID, timestamp and minimal redacted metadata. System jobs and failed logins can lack a known actor. Use events tied to the exact version for review history.

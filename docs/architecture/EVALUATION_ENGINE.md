@@ -119,7 +119,7 @@ flowchart TD
     Zero --> Commit
 ```
 
-Django finalizes the result and reward in one PostgreSQL transaction. Lock rows in a consistent order. `gamification.services.award_lab_completion_xp()` uses `lab_completion:<user_id>:<lab_id>` and `uq_one_xp_per_user_lab`. Use conflict-safe insertion and increment the locked profile **only** for a newly inserted award. Roll back all related writes on failure.
+Django finalizes the result and reward in one PostgreSQL transaction. Lock rows in a consistent order. `progress.services.award_lab_completion_xp()` uses `lab_completion:<user_id>:<lab_id>` and `uq_one_xp_per_user_lab`. Use conflict-safe insertion and increment the locked profile **only** for a newly inserted award. Roll back all related writes on failure.
 
 **Alex's retry.** S1 renders the correct page but fails the query-count criterion. A1 stays in progress with two hints used and zero XP. S2 passes every case. If the configured reward is 100, a previous total of 300 becomes 400. A replay of S2 cannot change the total. Passing again in practice creates a new scorecard with zero extra XP. A later failed practice run cannot undo completion.
 

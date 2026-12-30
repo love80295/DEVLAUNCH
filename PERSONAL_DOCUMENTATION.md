@@ -13,6 +13,8 @@ DevLaunch is a coding practice platform for learning Django and React through ha
   5. [Health Check API](#step-5--health-check-api)
 - [Module 2 — Authentication](#module-2--authentication)
   1. [Registration serializer](#step-1--registration-serializer)
+  2. [Registration API](#step-2--registration-api)
+  3. [Login API and Simple JWT](#step-3--login-api-and-simple-jwt)
 
 ## Technology stack
 
@@ -21,12 +23,13 @@ DevLaunch is a coding practice platform for learning Django and React through ha
 | Python 3.13.1 and `.venv` | Run the backend with a project-specific set of packages. |
 | Django 5.2.20 | Route requests, interact with the database and manage accounts and Admin. |
 | Django REST Framework (DRF) 3.18.3 | Validate input, select permissions, serialize data and return API responses. |
+| Simple JWT 5.5.1 and PyJWT 2.15.1 | Issue a signed token pair at login and check bearer access tokens. |
 | PostgreSQL 16 and Psycopg 3.3.11 | Store records and let Django send SQL to the database. |
 | python-dotenv 1.2.5 | Read local configuration from a private file. |
 | argon2-cffi 25.1.0 | Support Django's preferred password hasher. |
 | Django test runner, DRF API client and Python mock | Exercise models, serializers, HTTP behavior and controlled failures. |
 
-Package versions come from [requirements.txt](backend/requirements.txt). React, verification mail and JWT are future work.
+Package versions come from [requirements.txt](backend/requirements.txt). React, verification mail and token refresh remain future work.
 
 ## Project folder structure
 
@@ -43,7 +46,7 @@ DEVLAUNCH/
 │   ├── .env.example              Setting names for a new checkout
 │   ├── backend/                  settings.py, urls.py, asgi.py and wsgi.py
 │   ├── core/                     Shared functionality and health API
-│   └── users/                    Profile, admin, serializers, migrations and tests
+│   └── users/                    Registration, login, profile, admin, serializers, migrations and tests
 └── docs/
     ├── CODING_STANDARDS.md       Code and lesson conventions
     ├── DEVELOPMENT_PROGRESS.md   Historical commands, decisions and results
@@ -52,7 +55,7 @@ DEVLAUNCH/
 
 ## How to use the evidence
 
-**Current** describes code inspected here or a check run during Module 2 Step 1. **Historical** refers to the [development log](docs/DEVELOPMENT_PROGRESS.md) or an owner report. An earlier successful run is useful context. It does not prove that a later checkout works. The [API contract](docs/architecture/API_CONTRACT.md) and [database design](docs/architecture/DATABASE_DESIGN.md) also include future work.
+In the foundation lessons, **Current** describes code inspected or checks repeated during Module 2 Step 1. **Historical** refers to the [development log](docs/DEVELOPMENT_PROGRESS.md) or an owner report. Each new lesson records its own test run. See [Module 2 Step 3](#step-3--login-api-and-simple-jwt) for the latest authentication checks. The [API contract](docs/architecture/API_CONTRACT.md) and [database design](docs/architecture/DATABASE_DESIGN.md) also include future work.
 
 Commands below use the outer `backend/` directory. For interactive work, start at the repository root and run `cd backend`, then `source .venv/bin/activate`. With that environment active, `python` uses the same interpreter as `.venv/bin/python`. Historical setup commands describe how the project was built. Avoid repeating initialization in this checkout.
 
@@ -222,7 +225,7 @@ A **model** describes stored records. The **ORM** lets Python query them. A **pr
 
 - [CoreConfig](backend/core/apps.py) and [UsersConfig](backend/users/apps.py) identify the apps registered in [settings.py](backend/backend/settings.py). Both received package markers, migration packages and the usual admin, models, views and tests files. Core initially contained placeholders.
 - [models.py](backend/users/models.py) defines the profile. [admin.py](backend/users/admin.py) registers it. [serializers.py](backend/users/serializers.py) defines its read-only representation.
-- [users/tests.py](backend/users/tests.py) checks model, admin and serializer behavior. [users/urls.py](backend/users/urls.py) is empty and [users/views.py](backend/users/views.py) is still a placeholder.
+- [users/tests.py](backend/users/tests.py) checks model, admin and serializer behavior. [users/urls.py](backend/users/urls.py) and [users/views.py](backend/users/views.py) started as placeholders. Module 2 Step 2 added registration.
 - [requirements.txt](backend/requirements.txt) pins Argon2 support. [AGENTS.md](AGENTS.md), the [standards](docs/CODING_STANDARDS.md) and the Step 3 revision record the switch to the built-in User.
 
 #### 5. Implementation Explanation
@@ -498,7 +501,7 @@ Validate signup data, then create a Django User and its DevLaunch profile togeth
 
 #### 2. Why Is This Required?
 
-The future registration view needs one place to normalize identity, check passwords and control which fields a new user may supply. A failed profile insert must leave no half-created account.
+The registration view needs one place to normalize identity, check passwords and control which fields a new user may supply. A failed profile insert must leave no half-created account.
 
 #### 3. Prerequisite Concepts
 
@@ -615,7 +618,7 @@ Invalid fields appear in `serializer.errors` after failed validation. A duplicat
 
 #### 9. Postman Testing
 
-Postman needs an HTTP route. Registration has none yet. You can still watch field validation in the Django shell without saving a user. From the activated backend environment, run `python manage.py shell` and try this exercise.
+Postman needs the HTTP route added in [Step 2](#step-2--registration-api). You can also watch field validation in the Django shell without saving a user. From the activated backend environment, run `python manage.py shell` and try this exercise.
 
 ```python
 from users.serializers import RegisterSerializer
@@ -644,7 +647,7 @@ For a focused rerun, use `users.tests.RegisterSerializerTests` in place of `core
 
 #### 11. Testing Results
 
-**Current verification** — both Django system checks found zero issues. All 27 tests passed in the full run.
+**Step 1 verification** — both Django system checks found zero issues. All 27 tests passed in the full run.
 
 | Coverage | Observed result |
 |---|---|
@@ -657,7 +660,7 @@ The rollback test caused a profile error after a real user insert and found neit
 
 #### 12. Security Considerations
 
-Only listed fields enter validated input. Extra privilege fields are ignored. Even if sent, they cannot select staff status, permissions, product role, plan or verification. Write-only fields still exist in memory during validation. Never log incoming data or validated passwords. The duplicate message can disclose an existing account if exposed publicly. Review that behavior before connecting a view.
+Only listed fields enter validated input. Extra privilege fields are ignored. Even if sent, they cannot select staff status, permissions, product role, plan or verification. Write-only fields still exist in memory during validation. Never log incoming data or validated passwords. The duplicate message can disclose an existing account. Review this before production rollout.
 
 #### 13. Interview Revision Notes
 
@@ -671,4 +674,660 @@ Only listed fields enter validated input. Extra privilege fields are ignored. Ev
 
 #### 14. Current Status and Next Step
 
-Step 1 is complete. Before Step 2, reconcile the planned `display_name` payload with the current names and confirmation fields. Review duplicate disclosure and HTTP error mapping. Future registration must also address verification mail, rate limits and browser protection. The next approved implementation would use `CreateAPIView`. No registration URL, login, JWT or email delivery was added.
+Step 1 completed the serializer. Step 2 connects it to a public API using `CreateAPIView`. The planned display name, verification mail and final public error policy remain open.
+
+### Step 2 — Registration API
+
+#### 1. Objective
+
+Accept an anonymous `POST /api/auth/register/` request. Return HTTP 201 with the new learner's names and normalized email, or explain which input needs fixing. A successful request creates both the Django User and the linked DevLaunch profile.
+
+#### 2. Why Is This Required?
+
+Step 1 made registration available in Python. A client such as Postman needs a URL, an HTTP method and a predictable response. DRF connects those pieces to the same serializer so every client follows the same validation and storage rules.
+
+#### 3. Prerequisite Concepts
+
+| Concept | Meaning in this request |
+|---|---|
+| Generic view | A class that provides a standard operation. `CreateAPIView` already knows how to process a POST and return 201. |
+| Authentication and permission | Authentication identifies a caller. Permission decides whether they may proceed. Registration is open to visitors. |
+| CSRF | Cross-site request forgery. Django checks a cookie and a matching submitted token before allowing this write. The token does not sign a visitor in. |
+| OPTIONS | A request for information about the endpoint. Here it also starts the CSRF exchange. |
+| Throttling | Limiting how often an IP address may submit registration attempts. |
+| Serialization | The serializer builds safe response data. DRF renders that data as JSON for the client. |
+
+#### 4. Files Created or Modified
+
+All seven files already existed.
+
+| File | Responsibility in this step |
+|---|---|
+| [users/views.py](backend/users/views.py) | Connect the serializer to public registration, protect POST and provide the CSRF header. |
+| [users/urls.py](backend/users/urls.py) | Map `register/` to the view. |
+| [backend/urls.py](backend/backend/urls.py) | Mount the users routes under `api/auth/`. |
+| [backend/settings.py](backend/backend/settings.py) | Set the registration throttle rate and direct-client IP policy. |
+| [users/tests.py](backend/users/tests.py) | Add 11 API tests alongside the existing serializer and model tests. |
+| [PERSONAL_DOCUMENTATION.md](PERSONAL_DOCUMENTATION.md) and [development progress](docs/DEVELOPMENT_PROGRESS.md) | Teach the flow and record decisions, commands and results. |
+
+The existing [RegisterSerializer](backend/users/serializers.py#L40) and [UserProfile](backend/users/models.py) are unchanged.
+
+#### 5. Implementation Explanation
+
+**Complete registration view in `backend/users/views.py` at Step 2**
+
+```python
+from django.middleware.csrf import get_token
+from django.utils.decorators import method_decorator
+from django.views.decorators.csrf import csrf_protect
+from rest_framework.generics import CreateAPIView
+from rest_framework.permissions import AllowAny
+from rest_framework.throttling import ScopedRateThrottle
+
+from .serializers import RegisterSerializer
+
+
+# Check CSRF on the inherited POST method even when the visitor is anonymous.
+@method_decorator(csrf_protect, name='post')
+class RegisterView(CreateAPIView):
+    # DRF validates and saves through the serializer, then returns its public fields.
+    serializer_class = RegisterSerializer
+
+    # Anyone can sign up. Ignore stale credentials instead of trying to log in.
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    # Use the registration rate in settings only for actual signup attempts.
+    throttle_scope = 'register'
+
+    def get_throttles(self):
+        if self.request.method == 'POST':
+            return [ScopedRateThrottle()]
+        return []
+
+    def options(self, request, *args, **kwargs):
+        # Keep DRF's metadata and let clients get a CSRF token before posting.
+        # Django sends the matching cookie with this response.
+        response = super().options(request, *args, **kwargs)
+        response['X-CSRFToken'] = get_token(request)
+        return response
+```
+
+- `serializer_class` tells DRF which serializer to build. The view inherits `post()`, `create()` and `perform_create()`. No custom save code or queryset is needed for this create-only operation.
+- DRF tries authentication before permissions. `AllowAny` permits visitors. An empty `authentication_classes` list prevents stale credentials from interrupting signup before that permission check. This applies only to registration.
+- Anonymous requests have no session authentication check here. `method_decorator` applies Django's `csrf_protect` to the existing POST method without rewriting it. Other methods can still return their normal responses.
+- `get_throttles()` selects DRF's built-in rate limiter for POST. `throttle_scope` names the rate to read from settings. OPTIONS and unsupported methods do not consume signup attempts.
+- `super().options()` builds DRF's usual metadata response. `get_token(request)` supplies a masked token for the response header and tells Django's CSRF middleware to set the companion cookie. Clients can start registration without a separate endpoint or an Admin session.
+
+**Complete app routes in `backend/users/urls.py` at Step 2**
+
+```python
+from django.urls import path
+
+from .views import RegisterView
+
+
+urlpatterns = [
+    # as_view() gives Django a callable that handles each registration request.
+    path('register/', RegisterView.as_view(), name='register'),
+]
+```
+
+**Complete routing code in `backend/backend/urls.py`**
+
+```python
+from django.contrib import admin
+from django.urls import include, path
+
+urlpatterns = [
+    path('admin/', admin.site.urls),
+    # Account routes share this prefix, starting with /api/auth/register/.
+    path('api/auth/', include('users.urls')),
+    # Let the core app handle its own routes under /api/.
+    path('api/', include('core.urls')),
+]
+```
+
+Django reads URL patterns in order. `include()` sends the path left after `api/auth/` to the users app. That app matches `register/`. When Django loads the URL configuration, `RegisterView.as_view()` returns a function Django can call. Each incoming request gets a fresh view instance. Its dispatch logic selects the method, such as `post()` or `options()`. Calling `as_view()` during URL setup creates no account.
+
+**DRF settings in `backend/backend/settings.py` at Step 2**
+
+```python
+REST_FRAMEWORK = {
+    'NUM_PROXIES': 0,
+    'DEFAULT_THROTTLE_RATES': {
+        'register': '5/min',
+    },
+}
+```
+
+This checkout runs directly on the local machine. `NUM_PROXIES = 0` makes DRF use the connecting address for IP-based throttles. A supplied forwarding header cannot change that address. The rate applies to the registration scope only. Each POST reaching the throttle counts, including validation failures and missing CSRF headers.
+
+#### 6. Internal Working
+
+```mermaid
+sequenceDiagram
+    participant C as Postman
+    participant V as RegisterView
+    participant S as RegisterSerializer
+    participant D as PostgreSQL
+    C->>V: OPTIONS /api/auth/register/
+    V-->>C: 200 metadata, cookie and CSRF header
+    C->>V: POST JSON with cookie and header
+    V->>V: Check permission, rate and CSRF
+    V->>S: is_valid with exceptions enabled
+    S->>D: Check identity if email format is valid
+    alt Invalid data
+        S-->>V: Validation errors
+        V-->>C: 400 with field messages
+    else Valid data
+        V->>S: perform_create calls save
+        S->>D: Insert User and UserProfile together
+        D-->>S: Both writes succeed
+        S-->>V: Public serializer data
+        V-->>C: 201 Created
+    end
+```
+
+After the request checks pass, the inherited POST method calls the view's `create()`. These are the important lines from the installed DRF creation flow.
+
+```python
+serializer = self.get_serializer(data=request.data)
+serializer.is_valid(raise_exception=True)
+self.perform_create(serializer)
+headers = self.get_success_headers(serializer.data)
+return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
+```
+
+1. DRF parses the JSON and creates a `RegisterSerializer` with the submitted data.
+2. `is_valid(raise_exception=True)` runs the field checks and then the cross-field checks from Step 1. A validation exception stops the flow and DRF returns 400.
+3. The default `perform_create(serializer)` calls `serializer.save()`. There is no existing instance, so DRF calls the **serializer's** `create(validated_data)`. The **view's** `create()` coordinates HTTP. These are separate methods.
+4. The serializer drops the confirmation, calls `User.objects.create_user()` to hash the password and saves a default profile inside the same transaction.
+5. DRF reads `serializer.data`, which omits both write-only fields, builds response headers and returns 201. A duplicate detected during the insert also becomes a 400 email error after rollback.
+
+#### 7. Database Impact
+
+A successful POST inserts one `auth_user` row and one `users_userprofile` row. Both account addresses contain the normalized email. The profile's unique `user_id` points to the user. Its role is `learner`, its plan is `free_beta` and verification starts false. The user has no staff or superuser privilege. If creating the profile fails, the transaction undoes the account insert. No schema change or migration was needed.
+
+#### 8. API Details
+
+| Property | Local implementation |
+|---|---|
+| URL | `http://127.0.0.1:8000/api/auth/register/` |
+| Methods | OPTIONS for metadata and CSRF, POST for registration |
+| View and serializer | `RegisterView(CreateAPIView)` and `RegisterSerializer` |
+| Authentication and permission | No sign-in or bearer token. `AllowAny`. POST requires the CSRF cookie and matching header. |
+| JSON input | Required email, password and confirmation. Optional first and last names. |
+| Success | 201, with names and normalized email only. No login, JWT or verification email. |
+| Validation failure | 400, with messages grouped by field. This includes duplicate addresses. |
+| CSRF failure | 403, Django's CSRF failure page, which can be HTML. |
+| Unsupported method | 405. For GET the body is `{"detail":"Method \"GET\" not allowed."}`. |
+| Rate limit | 429 after five POST attempts from one IP in a minute. DRF returns a `detail` message and a `Retry-After` header with the wait in seconds. |
+
+**Difference from the [planned API](docs/architecture/API_CONTRACT.md#post-apiv1authregister).** The plan uses `/api/v1/auth/register` without a trailing slash and a separate CSRF route. It describes `display_name`, a nested user response, a verification-mail message, a shared error format and a proposed 409 for duplicates. This step uses the reviewed serializer's fields, the requested unversioned route, direct DRF responses and an OPTIONS exchange. No versioned alias or verification behavior was added.
+
+#### 9. Postman Testing
+
+**Start the server.** Run these commands from the repository root. If PostgreSQL is stopped, follow the [existing startup instructions](backend/README.md#run-this-checkout).
+
+```bash
+cd backend
+source .venv/bin/activate
+python manage.py runserver 127.0.0.1:8000 --noreload
+```
+
+**Get the CSRF cookie and header.**
+
+1. In Postman choose **No Auth** and leave the cookie jar enabled. Use `http://127.0.0.1:8000/api/auth/register/` for both requests.
+2. Send **OPTIONS** with **Body → none** and `Accept: application/json`. Expect 200. Find `X-CSRFToken` in the **response headers** and copy its value privately. Postman stores the `csrftoken` cookie automatically.
+3. Switch to **POST**. Keep the same host and cookie jar. Set `Content-Type: application/json`, `Accept: application/json` and `X-CSRFToken` with the value from OPTIONS. No Authorization header is needed.
+
+**Send a valid registration.** Use **Body → raw → JSON**. Choose an unused test email. Replace both password placeholders with the same strong, disposable local value. Never store a real password or CSRF value in a shared request.
+
+```json
+{
+  "first_name": "Alex",
+  "last_name": "Rivera",
+  "email": "Alex@Example.com",
+  "password": "{{registration_password}}",
+  "confirm_password": "{{registration_password}}"
+}
+```
+
+Expected **201 Created** for this email if unused.
+
+```json
+{
+  "first_name": "Alex",
+  "last_name": "Rivera",
+  "email": "alex@example.com"
+}
+```
+
+**Try the errors.** Keep the CSRF header and cookie. For each password test use a fresh email so duplicate validation does not obscure the result. Restore the other valid fields between tests. Wait for `Retry-After` if you receive 429.
+
+| Change | Expected 400 JSON |
+|---|---|
+| Repeat the successful request, including with changed capitalization | `{"email":["An account with this email already exists."]}` |
+| Change email to `invalid-address` | `{"email":["Enter a valid email address."]}` |
+| Enter a different confirmation | `{"confirm_password":["Passwords do not match."]}` |
+| Put the deliberately weak test string `7z$wA` in both password fields | `{"password":["This password is too short. It must contain at least 8 characters."]}` |
+| Send `{}` | `{"email":["This field is required."],"password":["This field is required."],"confirm_password":["This field is required."]}` |
+
+If a POST returns 403, repeat OPTIONS and copy the new header. Check that the request still sends the cookie and that the hostname has not changed between `localhost` and `127.0.0.1`.
+
+**Verify the records in Django Admin.** A successful manual POST saves real local development records. Automated test accounts disappear with the temporary test database.
+
+1. In a browser, open [Django Admin](http://127.0.0.1:8000/admin/) and sign in with your existing authorized administrator.
+2. In [Users](http://127.0.0.1:8000/admin/auth/user/), search the normalized email. Open the account and check the matching username, email and names. Staff and superuser should be unchecked. The password section shows hash information. Leave it unchanged.
+3. In [User profiles](http://127.0.0.1:8000/admin/users/userprofile/), search the same address. Confirm one linked profile, **Learner**, **Free beta** and an unchecked email verification flag.
+
+#### 10. Commands Executed
+
+From the outer backend directory, the checks used the existing virtual environment. The test commands used the [guarded PostgreSQL setup](docs/DEVELOPMENT_PROGRESS.md#step-4-command-log) because the ordinary development role cannot create test databases.
+
+| Command | Purpose |
+|---|---|
+| `.venv/bin/python manage.py check` and `.venv/bin/python manage.py check --database default` | Validate Django and database-specific configuration. |
+| `.venv/bin/python manage.py test core users --verbosity 2` | Run all API, serializer, profile, admin and health tests. |
+| `.venv/bin/python manage.py shell -c` | Check OPTIONS and required fields with CSRF checks enabled. |
+| `.venv/bin/python manage.py shell` | Run a separate temporary loopback HTTP server and inspect Admin search results in an isolated test database. |
+
+To repeat only the new API tests, replace `core users` with `users.tests.RegisterAPITests` in the guarded command.
+
+#### 11. Testing Results
+
+Both Django system checks found zero issues. The full run passed **38 of 38** tests in 0.530 seconds. All 11 new API tests used CSRF checks. They covered anonymous registration, hashing, exact safe output, profile defaults, invalid credentials, invalid and duplicate email, case variations, password mismatch and strength, missing fields, unauthorized privilege input, unsupported methods, CSRF and throttling. All 27 existing tests passed.
+
+A separate local HTTP client received 200 on OPTIONS, 403 without the CSRF header, 201 on valid POST, then 400 on duplicate and weak-password requests. Django's test client found one matching account and one linked profile in the two Admin searches. The temporary server stopped and Django removed the test databases. Postman and a manual Admin browser session were not run.
+
+#### 12. Security Considerations
+
+- Anonymous access still requires the CSRF cookie and token. Ignore any stale Authorization header. Keep passwords, cookies and CSRF values out of logs and shared requests.
+- The serializer limits writable fields, hashes the password through Django and omits both secrets from output. A new account remains unverified.
+- The specific duplicate error reveals that an address is registered. Review public disclosure and error format before rollout.
+- DRF currently uses the local in-memory cache. Counters are per process and reset on restart. Review the shared limiter, trusted proxy configuration, secure cookies and the planned CSRF bootstrap before production.
+
+#### 13. Interview Revision Notes
+
+**Why choose CreateAPIView?** It already handles one creation operation, validates input and returns 201 without exposing list or update endpoints.
+
+**What does as_view() return?** A callable for Django's URL resolver that creates a fresh view instance for each request.
+
+**Why use both AllowAny and an empty authentication list?** Permissions allow visitors. Skipping authentication prevents an invalid credential from failing earlier in the request.
+
+**Why do I need a CSRF token if I am anonymous?** The application checks that a write carries the expected cookie and token. No account is required to obtain them.
+
+**Does is_valid() save anything?** It checks the data and may query the database. The default `perform_create()` calls `save()` to insert the records.
+
+**Why can two valid requests produce only one account?** PostgreSQL enforces a unique username. The serializer handles that conflict after rollback.
+
+#### 14. Current Status and Next Step
+
+Module 2 Step 2 is complete. Step 3 adds email login and token issuance for verified accounts. The registration response and verification status at signup remain unchanged.
+
+### Step 3 — Login API and Simple JWT
+
+#### 1. Objective
+
+Send an email and password to `POST /api/auth/login/`. A verified learner with valid credentials receives an account summary and two signed JSON Web Tokens (JWTs). A new registration starts unverified, so it cannot log in immediately.
+
+#### 2. Why Is This Required?
+
+The [identity decision in ADR-13](docs/architecture/ARCHITECTURAL_DECISIONS.md#adr-13-email-login-and-simple-jwt) selects Simple JWT for API authentication. The learner supplies the password at login. Future protected requests can present a short-lived access token instead of sending that password repeatedly. Django Admin continues to use sessions.
+
+#### 3. Prerequisite Concepts
+
+**Authentication** establishes which account is making a request. **Authorization** decides what that account may do. For example, authenticating a learner does not give them permission to open another learner's workspace.
+
+A JWT is a compact string with a header, payload and signature. The header identifies the signing method. The payload contains claims such as the user ID, token type and expiration time. The signature lets the server check that the signed data is intact. Anyone holding the token can read its claims. Keep private data out of the payload and treat the whole token as a secret.
+
+| Credential | Lifetime in this step | Use |
+|---|---|---|
+| Access token | 15 minutes | Identify the account on future protected API requests. |
+| Refresh token | 7 days | Intended for obtaining another access token later. No refresh endpoint exists yet. |
+| CSRF token | Rotated on successful login | Pair a browser write with the CSRF cookie. It does not identify the learner. |
+
+The project documents did not specify JWT lifetimes. These are the proposed backend-test values. The ten-attempt login limit has a separate 15-minute window.
+
+#### 4. Files Created or Modified
+
+| Existing file | Change |
+|---|---|
+| [requirements.txt](backend/requirements.txt) | Pin `djangorestframework-simplejwt==5.5.1` and its dependency `PyJWT==2.15.1`. |
+| [backend/settings.py](backend/backend/settings.py#L114) | Enable JWT authentication for DRF, set token lifetimes and configure the login rate. |
+| [users/serializers.py](backend/users/serializers.py#L130) | Map email to username, guard issuance and add the account summary. |
+| [users/views.py](backend/users/views.py#L38) | Apply the login rate limit, CSRF checks and token response handling. |
+| [users/urls.py](backend/users/urls.py) | Register the new login path alongside registration. |
+| [users/tests.py](backend/users/tests.py#L446) | Add 13 API tests covering the full login flow and token checks. |
+| [Personal guide](PERSONAL_DOCUMENTATION.md) and [progress log](docs/DEVELOPMENT_PROGRESS.md) | Record implementation, configuration choices, verification and remaining decisions. |
+
+The project already includes `users.urls` under `api/auth/`. Its root URL configuration needed no change.
+
+#### 5. Implementation Explanation
+
+**Settings.** Python's `timedelta` describes a duration. The following values are in the existing project settings.
+
+```python
+from datetime import timedelta
+
+REST_FRAMEWORK = {
+    # API views can identify an account from an Authorization: Bearer header.
+    # Public views opt out. Django Admin continues to use its session cookie.
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'rest_framework_simplejwt.authentication.JWTAuthentication',
+    ],
+    'NUM_PROXIES': 0,
+    'DEFAULT_THROTTLE_RATES': {
+        'register': '5/min',
+        # LoginThrottle reads the length of this window in minutes.
+        'login': '10/15min',
+    },
+}
+
+# Use the proposed lifetimes for backend testing. No refresh route is enabled.
+SIMPLE_JWT = {
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=15),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
+}
+```
+
+- `DEFAULT_AUTHENTICATION_CLASSES` selects Simple JWT's [JWTAuthentication](https://django-rest-framework-simplejwt.readthedocs.io/en/stable/getting_started.html#project-configuration). It reads a bearer access token, checks it and retrieves the account. A protected view must still require appropriate permissions. The public health, registration and login views explicitly skip incoming credentials.
+- `NUM_PROXIES = 0` keeps the current direct-client IP policy. Registration retains its five attempts per minute. Login uses a separate counter. DRF's [standard rate syntax](https://www.django-rest-framework.org/api-guide/throttling/#setting-the-throttling-policy) uses a single time unit. The small `LoginThrottle` below converts the configured 15 minutes to 900 seconds and leaves counting to DRF.
+- `ACCESS_TOKEN_LIFETIME` and `REFRESH_TOKEN_LIFETIME` set the two expiry times. The library handles signing. This local implementation uses Simple JWT's default signing key from Django's private settings. Before production, configure an [independent signing key](https://django-rest-framework-simplejwt.readthedocs.io/en/stable/settings.html#signing-key) so it can be replaced independently.
+
+**Login serializer.** The new imports are DRF's `AuthenticationFailed` and `PermissionDenied`, plus Simple JWT's `TokenObtainPairSerializer`. Existing imports supply the Django User, validators and DRF serializer fields.
+
+```python
+class LoginSerializer(TokenObtainPairSerializer):
+    # DRF passes the validated email to Simple JWT as Django's username.
+    email = serializers.CharField(source='username', write_only=True)
+
+    # Use the same error for unknown addresses, bad passwords and inactive accounts.
+    default_error_messages = {'no_active_account': 'Invalid email or password.'}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Simple JWT adds a username input. The client only needs email and password.
+        self.fields.pop('username')
+        # The built-in password field is write-only. Preserve spaces as signup does.
+        self.fields['password'].trim_whitespace = False
+
+    def validate_email(self, value):
+        # Apply the same normalization and username restrictions as registration.
+        email = User.normalize_username(value.strip()).lower()
+        validators.validate_email(email)
+        User._meta.get_field('username').run_validators(email)
+        return email
+
+    @classmethod
+    def get_token(cls, user):
+        # Simple JWT calls this after Django authenticates the active account.
+        # Manual accounts may have inconsistent addresses or no profile.
+        if user.username != user.email or not hasattr(user, 'profile'):
+            raise AuthenticationFailed(cls.default_error_messages['no_active_account'])
+
+        # Check verification before asking Simple JWT to issue either token.
+        if not user.profile.is_email_verified:
+            raise PermissionDenied('Email verification is required.')
+        return super().get_token(user)
+
+    def validate(self, attrs):
+        # Let Simple JWT call Django's authenticate() and build the token pair.
+        data = super().validate(attrs)
+
+        # Include only the account summary promised by the login contract.
+        data['user'] = {
+            'id': self.user.id,
+            'email': self.user.email,
+            'role': self.user.profile.role,
+            'plan_tier': self.user.profile.plan_tier,
+            'is_email_verified': self.user.profile.is_email_verified,
+        }
+        return data
+```
+
+1. The parent serializer adds a username and a write-only password field. `__init__()` removes the separate username input. Preserving spaces makes the password match what registration saved.
+2. `validate_email()` trims the address, applies Django's Unicode normalization and lowercases it. The email and username validators check format, allowed characters and the 150-character username limit. `source='username'` puts the result under the key Simple JWT needs.
+3. `super().validate(attrs)` calls Simple JWT's standard validation. It calls Django's `authenticate()` with username and password. The built-in backend finds the username and calls `check_password()`. Django uses the stored hash settings and salt to verify the submitted password. The original password is never retrieved. This checkout uses Argon2id for newly stored passwords.
+4. Unknown email, wrong password and inactive accounts receive the same 401 response. This avoids disclosing which of those checks failed.
+5. After authentication, Simple JWT calls the class method `get_token()`. The account must have matching username and email and a profile. A missing profile or address mismatch receives the generic 401. A correct password with an unverified profile receives 403. Only then does `super().get_token(user)` run. Simple JWT makes the refresh token and its access token. No custom token algorithm is involved.
+6. The serializer adds the five public account fields from the [login contract](docs/architecture/API_CONTRACT.md#post-apiv1authlogin). The token view returns validated data. The code deliberately constructs the summary without copying request values.
+
+**Login throttle and view.** These imports and classes are the login portion of `users/views.py`.
+
+```python
+from django.middleware.csrf import get_token, rotate_token
+from django.utils.decorators import method_decorator
+from django.views.decorators.csrf import csrf_protect
+from rest_framework.permissions import AllowAny
+from rest_framework.throttling import AnonRateThrottle
+from rest_framework_simplejwt.views import TokenObtainPairView
+
+from .serializers import LoginSerializer
+
+
+class LoginThrottle(AnonRateThrottle):
+    # Keep login attempts separate from the registration counter for this IP.
+    scope = 'login'
+
+    def parse_rate(self, rate):
+        # DRF's default parser only accepts one time unit. Convert 15min to seconds.
+        attempts, window = rate.split('/')
+        minutes = int(window.removesuffix('min'))
+        return int(attempts), minutes * 60
+
+
+class LoginView(TokenObtainPairView):
+    # Visitors can log in even if they send an expired bearer token.
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    serializer_class = LoginSerializer
+
+    def get_throttles(self):
+        # Fetching a CSRF token should not use a login attempt.
+        if self.request.method == 'POST':
+            return [LoginThrottle()]
+        return []
+
+    def options(self, request, *args, **kwargs):
+        # Use the same anonymous CSRF exchange as registration.
+        response = super().options(request, *args, **kwargs)
+        response['X-CSRFToken'] = get_token(request)
+        return response
+
+    @method_decorator(csrf_protect)
+    def post(self, request, *args, **kwargs):
+        # Simple JWT handles credentials and tokens. Only a successful login
+        # reaches the next line, where we replace the previous CSRF secret.
+        response = super().post(request, *args, **kwargs)
+        rotate_token(request)
+        response['X-CSRFToken'] = get_token(request)
+        response['Cache-Control'] = 'no-store'
+        return response
+```
+
+`TokenObtainPairView` is a generic DRF view for issuing JWTs. Empty authentication classes let a caller present credentials even if an old bearer header is present. `AllowAny` allows anonymous visitors to try. `OPTIONS` gets CSRF data without spending an attempt. The decorator on `post()` applies Django's CSRF check before credential validation.
+
+The inherited POST method builds the serializer, calls `is_valid(raise_exception=True)` and returns its validated result. Unlike registration, this view has no account to create and never calls `serializer.save()`. After success we [rotate the CSRF secret](https://docs.djangoproject.com/en/5.2/ref/csrf/#how-it-works), give the client a matching header and set `Cache-Control: no-store` so caches should not retain the token response.
+
+**Account routes.** Each `as_view()` turns a class into a callable for Django's URL resolver.
+
+```python
+from django.urls import path
+
+from .views import LoginView, RegisterView
+
+
+urlpatterns = [
+    # as_view() gives Django a callable that handles each registration request.
+    path('register/', RegisterView.as_view(), name='register'),
+    # The project includes these account routes under /api/auth/.
+    path('login/', LoginView.as_view(), name='login'),
+]
+```
+
+#### 6. Internal Working
+
+```mermaid
+flowchart TD
+    Start["OPTIONS gets CSRF cookie and header"] --> Post["POST email and password"]
+    Post --> Rate{"Attempt allowed?"}
+    Rate -->|No| Limit["429 with Retry-After"]
+    Rate -->|Yes| Check{"Valid CSRF cookie and header?"}
+    Check -->|No| Block["403 CSRF failure"]
+    Check -->|Yes| Fields{"Valid email and required fields?"}
+    Fields -->|No| Invalid["400 field errors"]
+    Fields -->|Yes| Auth["Django authenticates the normalized username"]
+    Auth --> Identity{"Active account, correct password, matching fields and profile?"}
+    Identity -->|No| Deny["401 generic error"]
+    Identity -->|Yes| Verified{"Email verified?"}
+    Verified -->|No| Pending["403 verification required"]
+    Verified -->|Yes| Pair["Simple JWT issues refresh and access tokens"]
+    Pair --> Result["Rotate CSRF and return 200 with tokens and user"]
+```
+
+For a later protected request, DRF reads the Authorization header and verifies the access token before permissions run. The built-in authenticator checks the active User. A future permission check must also enforce current verification, role and resource ownership as appropriate.
+
+#### 7. Database Impact
+
+Login reads `auth_user` and its one-to-one `users_userprofile` record. It creates no new account, profile, session or token table. The blacklist app is not installed. No schema changes were required. Simple JWT's default `UPDATE_LAST_LOGIN` remains false. Django can upgrade an outdated password hash during a successful password check.
+
+**Local troubleshooting.** A read-only audit found existing accounts with different username and email values and a missing profile. These records were left unchanged. An Admin account may still sign in to Django Admin while failing product login. Use a fresh disposable registration for the exercise below.
+
+#### 8. API Details
+
+| Property | Behavior |
+|---|---|
+| URL and method | `POST http://127.0.0.1:8000/api/auth/login/` |
+| View and serializer | `LoginView(TokenObtainPairView)` and `LoginSerializer(TokenObtainPairSerializer)` |
+| Authentication and permission | Public, `AllowAny`, no bearer token required. Use the CSRF cookie and matching header. |
+| Request body | JSON with required `email` and `password` fields. |
+| 200 | Account summary, access and refresh tokens. The response includes a fresh CSRF cookie and header. |
+| 400 | Missing or malformed input. DRF lists each field error. |
+| 401 | Wrong password, unknown account, inactive account, missing profile or conflicting addresses. |
+| 403 | Email verification required after valid credentials, or a separate CSRF failure before authentication. |
+| 405 | Unsupported method such as GET. OPTIONS supplies metadata and a CSRF token. |
+| 429 | Login limit exceeded. Wait the number of seconds in `Retry-After`. |
+
+The [planned contract](docs/architecture/API_CONTRACT.md#post-apiv1authlogin) uses `/api/v1/auth/login` and shows account data with transport pending. This backend-test route uses the existing unversioned prefix and trailing slash. It retains the user summary and adds the requested tokens in JSON. Errors follow existing DRF field and detail responses. The full planned business error envelope is not implemented.
+
+#### 9. Postman Testing
+
+**Start Django.** From the repository root, with the local PostgreSQL instance running, use the following commands.
+
+```bash
+cd backend
+source .venv/bin/activate
+python manage.py runserver 127.0.0.1:8000 --noreload
+```
+
+**Prepare each POST.** Use **No Auth** and enable Postman's cookie jar. Select **OPTIONS** on the same URL as the upcoming POST. Leave the body empty, set `Accept: application/json` and send. Expect 200. Copy the response's `X-CSRFToken` value privately. Keep the matching `csrftoken` cookie. Switch to POST, select **Body → raw → JSON** and set the following headers.
+
+| Header | Value |
+|---|---|
+| `Content-Type` | `application/json` |
+| `Accept` | `application/json` |
+| `X-CSRFToken` | Value from the most recent OPTIONS or successful login response |
+
+**A. Register a test account.** Use `http://127.0.0.1:8000/api/auth/register/`. Choose an unused address and a strong disposable password. Set the local variable or replace the placeholders before sending. Do not save secrets in shared collections.
+
+```json
+{
+  "first_name": "Alex",
+  "last_name": "Rivera",
+  "email": "Alex+Login@Example.com",
+  "password": "{{test_password}}",
+  "confirm_password": "{{test_password}}"
+}
+```
+
+Expect 201 with `{"first_name":"Alex","last_name":"Rivera","email":"alex+login@example.com"}`. Registration leaves email verification false.
+
+**B. Try login before verification.** Use `http://127.0.0.1:8000/api/auth/login/`. Repeat the OPTIONS and POST setup on this URL.
+
+```json
+{
+  "email": "Alex+Login@Example.com",
+  "password": "{{test_password}}"
+}
+```
+
+Expect 403 with `{"detail":"Email verification is required."}`. No token should be issued. A Django HTML 403 suggests a CSRF problem. Repeat OPTIONS and check the cookie and hostname.
+
+**C. Simulate verification only for the disposable local account.** Sign in to [Admin user profiles](http://127.0.0.1:8000/admin/users/userprofile/) as an authorized administrator. Search the new address, open its profile, check **Is email verified** and save. This is a local test setup. It does not prove mailbox ownership. Never use this shortcut to approve a real user's email.
+
+**D. Repeat login.** For an already verified test account you can start here. Obtain a fresh CSRF header with OPTIONS and send the login JSON above with the same password. Expect **200 OK**. The ID varies. The token values below are placeholders.
+
+```json
+{
+  "refresh": "<refresh-token>",
+  "access": "<access-token>",
+  "user": {
+    "id": 1,
+    "email": "alex+login@example.com",
+    "role": "learner",
+    "plan_tier": "free_beta",
+    "is_email_verified": true
+  }
+}
+```
+
+**E. Try errors.** Successful login changes the CSRF cookie. Copy its new `X-CSRFToken` response header or repeat OPTIONS before the next POST. Keep the login URL, No Auth, cookie and JSON headers. Use an unused valid address for the unknown-email case.
+
+| Case | JSON request body | Expected response |
+|---|---|---|
+| Wrong password | `{"email":"alex+login@example.com","password":"{{wrong_password}}"}` | 401 `{"detail":"Invalid email or password."}` |
+| Unknown email | `{"email":"unused@example.com","password":"{{test_password}}"}` | 401 `{"detail":"Invalid email or password."}` |
+| Invalid email | `{"email":"invalid","password":"{{test_password}}"}` | 400 `{"email":["Enter a valid email address."]}` |
+| Missing email | `{"password":"{{test_password}}"}` | 400 `{"email":["This field is required."]}` |
+| Missing password | `{"email":"alex+login@example.com"}` | 400 `{"password":["This field is required."]}` |
+| Both missing | `{}` | 400 `{"email":["This field is required."],"password":["This field is required."]}` |
+
+**F. Use the access token later.** For a future protected API choose **Authorization → Bearer Token** and enter only the access value. Postman sends `Authorization: Bearer <access-token>`. Keep the refresh token out of this header. No protected resource or refresh route was added in Step 3. Registration, login and health deliberately ignore bearer tokens.
+
+#### 10. Commands Executed
+
+Commands used the existing environment from the outer backend directory. The full suite and HTTP probe followed the [guarded test setup](docs/DEVELOPMENT_PROGRESS.md#step-4-command-log).
+
+| Command | Purpose |
+|---|---|
+| `.venv/bin/python -m pip --disable-pip-version-check --no-cache-dir install --retries 1 djangorestframework-simplejwt` | Install Simple JWT and its required PyJWT package. |
+| `.venv/bin/python -m pip --no-cache-dir freeze`, `pip check` and `pip install --no-index -r requirements.txt` via the same interpreter | Inspect installed versions and verify all pins offline. |
+| `.venv/bin/python manage.py check` and `.venv/bin/python manage.py check --database default` | Check Django configuration and database-specific rules. |
+| `.venv/bin/python manage.py test core users --verbosity 2` | Run the full regression suite on a disposable PostgreSQL database. |
+| `.venv/bin/python manage.py shell` and `shell -c` | Inspect field mappings and account consistency, then exercise HTTP on an isolated server. |
+
+#### 11. Testing Results
+
+**Step 3 verification.** All 51 tests passed in 1.135 seconds. The 13 new login tests cover token type and lifetime, safe output, bearer authentication, mixed-case and Unicode email, stale headers, credential failures, missing fields, inactive and inconsistent accounts, missing and unverified profiles, CSRF rotation and throttling. The previous 38 tests passed. Both Django checks found zero issues and pip reported no broken requirements.
+
+A separate Python client exercised real local HTTP using a temporary server and database. Registration returned 201. The first login returned 403. After a test-only profile change, login returned 200 with a valid token pair. A wrong password and unknown email each returned the same 401. Invalid email and missing credentials returned 400. No tokens were printed. Both disposable databases were removed. Postman and the manual Admin steps were not run in this check.
+
+#### 12. Security Considerations
+
+- Send tokens and passwords only over HTTPS outside local development. Keep secrets out of logs, URLs, documentation and shared collections. The access and refresh values in the JSON response are for backend testing.
+- [ADR-13](docs/architecture/ARCHITECTURAL_DECISIONS.md#adr-13-email-login-and-simple-jwt) supersedes the original session choice for API login. Django Admin sessions and existing CSRF safeguards remain. Production browser delivery and storage are undecided. No JWT cookies or browser storage were added. Preserve secure, host-only HttpOnly cookie protections if cookies are selected.
+- The ten-attempt window uses the current per-process cache. A shared production limit and trusted proxy settings still need review. The local limit alone cannot coordinate several servers.
+- A refresh token is issued but cannot be exchanged here. Refresh rotation, revocation on logout or password reset and the treatment of existing access tokens must be decided before rollout. This step provides no automatic logout or revocation mechanism.
+- The documented Simple JWT 5.5.1 [support matrix](https://django-rest-framework-simplejwt.readthedocs.io/en/stable/getting_started.html#requirements) does not list this checkout's Django 5.2 and DRF 3.18 combination. Local checks passed. Keep compatibility under review on upgrades.
+
+#### 13. Interview Revision Notes
+
+**Why does a login request contain no username?** DRF maps the normalized email to Django's username field.
+
+**Who verifies the password?** Django's authentication backend calls the account's password checker. The serializer delegates this work through Simple JWT.
+
+**Why check verification in get_token()?** This hook runs after credential checks and before token creation. An unverified account receives no token.
+
+**Why return identical errors for two credential failures?** An observer cannot tell from the response body whether an email exists.
+
+**Why two token types?** A short-lived access token authenticates resource requests. A longer-lived refresh token is intended for renewal under a separate policy.
+
+**Does a valid JWT grant every permission?** No. Each protected view still needs access checks and resource ownership rules.
+
+**How do CSRF and JWT differ?** CSRF checks the cookie and submitted value on a browser write. JWT authentication identifies the account presenting the signed access token.
+
+#### 14. Current Status and Next Step
+
+Step 3 is complete for local backend testing. Resolve the production token lifecycle and browser delivery decisions before enabling related endpoints. Email verification, token refresh, logout, password reset, profile APIs and frontend work remain pending explicit approval.

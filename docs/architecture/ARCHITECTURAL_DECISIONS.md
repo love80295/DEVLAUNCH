@@ -6,7 +6,7 @@
 
 ## 1. How to use these decisions
 
-All twelve approved choices remain in force. The explanations below distinguish expected benefits from guarantees. See the [review](ARCHITECTURE_REVIEW_REPORT.md) before depending on hidden-test confidentiality (ADR-05) or sibling-domain isolation (ADR-04/07). Future migration ideas and load thresholds are hypotheses. Record any approved replacement in a new ADR linked to the old one.
+ADR-13 replaces the API login portion of ADR-07. Other decisions retain their original scope. The explanations below distinguish expected benefits from guarantees. See the [review](ARCHITECTURE_REVIEW_REPORT.md) before depending on hidden-test confidentiality (ADR-05) or sibling-domain isolation (ADR-04/07). Future migration ideas and load thresholds are hypotheses. Record any approved replacement in a new ADR linked to the old one.
 
 Every decision below balances **three goals**:
 1. **Simple enough for a solo developer** to build, debug, and maintain quickly (so no Kubernetes or 10 microservices on day one).
@@ -25,19 +25,21 @@ Every decision below balances **three goals**:
 | ADR-04 | Live Preview Routing & Security | Wildcard subdomain proxy (`*.preview.<domain>`) + `forward_auth` | Approved |
 | ADR-05 | Evaluation Engine Isolation | Isolated Celery worker pool + read-only official test mounts | Approved |
 | ADR-06 | Dependency & Image Strategy | Pre-baked, versioned Docker images (no runtime `npm/pip` installs) | Approved |
-| ADR-07 | Authentication & Session Security | `HttpOnly` cookie auth + CSRF + short-lived WebSocket/Preview tokens | Approved |
+| ADR-07 | Authentication & Session Security | `HttpOnly` cookie auth + CSRF + short-lived WebSocket/Preview tokens | API login superseded by ADR-13 |
 | ADR-08 | Lab Content Pipeline & Versioning | Git-versioned lab bundles + CI validation + immutable `LabVersion`s | Approved |
 | ADR-09 | Frontend State & Test Runners | React + TanStack Query + Zustand (IDE UI) + Vitest default | Approved |
 | ADR-10 | Primary Database & Caching | PostgreSQL 16 + Redis 7 (queues, WS layer, rate limits, locks) | Approved |
 | ADR-11 | AI Mentor Provider Strategy | Provider-independent `LLMProvider` + Pydantic + atomic DB cap | Approved |
 | ADR-12 | MVP Compute & Orchestration | 3-Tier Multi-VM setup (Control, Workspace, Eval) without Kubernetes | Approved |
+| ADR-13 | Account identity and API authentication | Normalized email as Django username and future Simple JWT | Approved |
 
 ---
 
 ## ADR-01: Backend Architecture & Real-Time Layer
 
 - **Simple Takeaway:** Build one well-organized Django project (`Modular Monolith`) that handles both REST APIs and WebSockets, instead of splitting everything into multiple backend services.
-- **Chosen Approach**: Django Modular Monolith (`core`, `accounts`, `curriculum`, `workspaces`, `submissions`, `mentor`, `gamification`) using DRF for REST and **Django Channels (Uvicorn ASGI + Redis)** for WebSockets (`xterm.js` + live submission updates).
+- **Chosen Approach**: Django Modular Monolith using DRF for REST and **Django Channels (Uvicorn ASGI + Redis)** for WebSockets (`xterm.js` + live submission updates).
+- **Layout clarification (27 December 2026)** — The [approved structure](PROJECT_STRUCTURE.md) keeps one project. Future apps sit beside `manage.py`. The new names are `users` (formerly `accounts`), `labs` (formerly `curriculum`) and `progress` (formerly `gamification`). `attempts` owns lab attempts separately from `workspaces`. `core`, `submissions` and `mentor` retain their roles.
 - **Why Chosen**: Maximum speed for a solo developer—one Python codebase, shared database transactions, built-in Django Admin for lab reviews, and clean `services.py` boundaries between modules.
 - **Alternatives Considered**: (1) *Microservices* (too much boilerplate and distributed debugging for MVP); (2) *FastAPI everywhere* (loses Django Admin & mature ORM/migrations); (3) *Separate Go WebSocket server* (unneeded second language at 20–100 users).
 - **Trade-offs**: Python ASGI WebSockets use more memory per socket than Go, and engineers must respect module boundaries.
@@ -102,6 +104,8 @@ Every decision below balances **three goals**:
 
 ## ADR-07: Cookie Authentication & Single-Use WS Tokens
 
+**Partially superseded by [ADR-13](#adr-13-email-login-and-simple-jwt).** The original session approach below remains applicable to Django Admin. Keep browser CSRF safeguards and the separate socket and preview protections.
+
 - **Simple Takeaway:** Login tokens live in `HttpOnly` cookies (invisible to JS), paired with CSRF protection and 30-second one-time tickets for WebSockets.
 - **Chosen Approach**: Django session auth in `HttpOnly`, `Secure`, `SameSite=Lax` cookies + `X-CSRFToken` + Redis-burned 30s `ws_token`s + scoped preview cookies.
 - **Why Chosen**: Limits direct session cookie reads by scripts. Active sockets and preview grants require explicit revocation.
@@ -163,3 +167,13 @@ Every decision below balances **three goals**:
 - **Alternatives Considered**: (1) *Single all-in-one VM* (unsafe—untrusted code could starve or compromise Postgres); (2) *Kubernetes (EKS/GKE)* (overkill for solo-dev MVP).
 - **Trade-offs**: Scaling adds VMs via Ansible/Terraform rather than auto-binpacking pods.
 - **Future Migration Path**: Move Workspace/Eval pools to ECS, Fly Machines, or Kubernetes once concurrent workspaces exceed 300–500+.
+
+---
+
+## ADR-13: Email login and Simple JWT
+
+**Approved 29 December 2026.** This replaces the API session choice in [ADR-07](#adr-07-cookie-authentication--single-use-ws-tokens). Django Admin retains sessions. Socket tickets and isolated preview grants stay separate.
+
+Use the built-in User and standard authentication backend. Store one normalized email in both account fields. This uses the existing username uniqueness constraint and avoids a second user model, manager or authentication backend. The trade-off is the 150-character username limit and its restricted character set. Unmodified Django tools require operator discipline. Follow the [normalization, concurrency and verification rules](API_CONTRACT.md#identity-decisions-before-registration).
+
+Use Simple JWT in the future authentication module. Define token lifetime, delivery, rotation, logout and reset invalidation before implementing it. Step 4 applies only the account and profile schema.

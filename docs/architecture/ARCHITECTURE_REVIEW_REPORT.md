@@ -6,7 +6,7 @@
 
 ## Readiness assessment
 
-**Ready for a decision on Phase 1.** The local foundation can proceed after explicit approval. It can use synthetic data without opening a public execution environment. Keep all 12 approved ADRs in force until a replacement is reviewed.
+**Ready for a decision on Phase 1.** The local foundation can proceed after explicit approval. It can use synthetic data without opening a public execution environment. ADR-13 supersedes the API login portion of ADR-07.
 
 **Public beta remains blocked by two design questions.** ADR-05 does not establish hidden-test confidentiality or trustworthy scoring when submitted code shares the runner. ADR-04 and ADR-07 need a demonstrated boundary between learner-controlled subdomains and platform sessions. Decide P1 before relying on real hidden cases and P2 before exposing previews to untrusted users.
 
@@ -26,7 +26,7 @@ The findings below concern written designs. No running service, production vulne
 | F8 · High | The workspace index constrains rows only. A lost agent reply can leave a live runtime. Open-tab heartbeats also conflicted with the idle policy. | [Workspace](WORKSPACE_ARCHITECTURE.md) requires identity reconciliation and distinguishes actual activity from passive connectivity. |
 | F9 · High | A separate path check can become stale. Compressed-size checks alone cannot bound extraction. Excluding SQLite journals while writing risks an inconsistent restore. | Added operation-time containment, expansion limits, coordinated capture, safe extraction and a failed-switch recovery path. |
 | F10 · High | The API described the newest version but lacked an explicit pinned brief on resume. Duplicate owner/version columns could disagree. Badge responses lacked causal attribution. | Mapped sources and derived fields. Proposed a pinned response, attempt read, version review detail and badge trigger link. See the two contract documents. |
-| F11 · Medium | The roadmap created baseline tables before the custom user and required 40 labs before any workspace or production-like runner. This risks migration issues and repeated content rework. | Moved minimal identity planning to the initial schema. Prioritized one end-to-end lab, then a React pilot and batches. Retained the launch target and approval gates. |
+| F11 · Medium | The roadmap created baseline tables before the custom user and required 40 labs before any workspace or production-like runner. This risks migration issues and repeated content rework. | Moved minimal identity planning to the initial schema. The revised foundation uses Django User and UserProfile. Prioritized one end-to-end lab, then a React pilot and batches. Retained the launch target and approval gates. |
 | F12 · Medium | Deployment gave conflicting density estimates and implied complete recovery after losing a running host. A 50-workspace test cannot establish capacity for 100. | Added a resource calculation, explicit recovery limits and staged measurements. P3 is optional if stronger durability is required. |
 
 ## Major proposals requiring owner approval
@@ -61,7 +61,7 @@ These are recommendations. None changes the approved architecture in this revisi
 
 | Decide by | Question and recommendation |
 |---|---|
-| Phase 2 | Should registration keep `409 EMAIL_ALREADY_EXISTS`? It discloses membership. Consider a generic response and an email to the owner. Define session lifetime, reset revocation and account-deletion retention. |
+| Phase 2 | Finalize [Simple JWT delivery and revocation](API_CONTRACT.md#identity-decisions-before-registration). Should registration keep `409 EMAIL_ALREADY_EXISTS`? It discloses membership. Consider a generic response and an email to the owner. Define session lifetime, reset revocation and account-deletion retention. |
 | Phase 3 | Where should immutable image digests, public/solution checksums, expected cases and approval evidence live? The pinned manifest and CI evidence are a small starting point. Decide how archival affects already pinned learners. Review source licenses and attribution per repository. |
 | Phase 4 | Confirm that only recent activity renews idle time. Choose behavior after expiry, host loss and oversized saves. Prefer explicit confirmation before replacing files. Resolve simultaneous editor and shell writes, preview lifetime, node health, internal agent message schemas and disk quota support. |
 | Phase 5 | Define one overall deadline plus per-run limits. Retry transient failures at most twice and only within budget. If all three full browser runs must fit, raise the overall deadline with queue and cleanup margin. Decide whether reset waits for grading or returns 409. |

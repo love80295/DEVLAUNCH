@@ -115,7 +115,7 @@ When a learner opens a task ("lab"), a full VS Code-like coding environment open
 ## 6. Functional & Non-Functional Requirements Summary
 
 ### Must-Have Functional Rules
-- **FR-01 Auth**: Email/password signup, mandatory email verification, password reset, secure cookie sessions.
+- **FR-01 Auth**: Email/password signup, mandatory email verification, password reset and [Simple JWT for the API](API_CONTRACT.md#identity-decisions-before-registration). Browser credential handling must preserve the original security requirements.
 - **FR-02 Catalogue**: Filterable React (20) & Django (20) tracks with difficulty badges (`beginner`, `intermediate`, `advanced`).
 - **FR-03 Version Pinning**: Starting a lab locks your attempt to that lab's current `LabVersion` so future content updates never break your work mid-lab.
 - **FR-04 One Active Workspace**: Strictly 1 running container per user; switching labs safely saves and stops the prior one.
@@ -163,7 +163,7 @@ Follow the loop after a failed test. Alex submits a new copy each time. The atte
 | Step | Responsible component and data | Why it matters |
 |---|---|---|
 | 1 | Alex selects **Start Lab** after React shows the published brief and criteria. | The learner can inspect the goal before using compute. |
-| 2 | React sends `POST /api/v1/labs/django-01-queryset-n-plus-one/open` with session cookie and CSRF header. | The slug identifies the task. |
+| 2 | React sends `POST /api/v1/labs/django-01-queryset-n-plus-one/open` with authenticated credentials and required CSRF protection. | The slug identifies the task. |
 | 3 | Django checks the active verified account, publication, throttle and existing workspace. | Only an eligible owner can reserve a slot. |
 | 4 | Django creates A1 for Alex and pins version V1 with zero hints used. | Publishing V2 later cannot change A1's grading criteria. |
 | 5 | The workspace manager reserves W1 and sends the agent a runtime image, limits and temporary download links. | The agent gets only the inputs needed to provision W1. |
