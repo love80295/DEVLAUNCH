@@ -1,0 +1,40 @@
+# Python environments and caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local configuration and credentials
+.env
+.env.*
+*.env
+!.env.example
+secrets/
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Local databases and journals
+/backend/.postgresql/
+*.sqlite
+*.sqlite3
+*.sqlite*-*
+*.db
+*.db-*
+
+# Generated output
+*.log
+*.egg-info/
+build/
+dist/
+.coverage
+.coverage.*
+htmlcov/
+/backend/staticfiles/
+/backend/media/
+.DS_Store
