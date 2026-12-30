@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
 import os
+from datetime import timedelta
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
@@ -106,6 +107,28 @@ DATABASES = {
         'HOST': required_env('DB_HOST').strip(),
         'PORT': db_port,
     }
+}
+
+
+# The local server receives requests directly. Ignore client-supplied proxy headers.
+REST_FRAMEWORK = {
+    # API views can identify an account from an Authorization: Bearer header.
+    # Public views opt out. Django Admin continues to use its session cookie.
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'rest_framework_simplejwt.authentication.JWTAuthentication',
+    ],
+    'NUM_PROXIES': 0,
+    'DEFAULT_THROTTLE_RATES': {
+        'register': '5/min',
+        # LoginThrottle reads the length of this window in minutes.
+        'login': '10/15min',
+    },
+}
+
+# Use the proposed lifetimes for backend testing. No refresh route is enabled.
+SIMPLE_JWT = {
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=15),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
 }
 
 

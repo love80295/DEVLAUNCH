@@ -19,6 +19,8 @@ from django.urls import include, path
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    # Account routes share this prefix, starting with /api/auth/register/.
+    path('api/auth/', include('users.urls')),
     # Let the core app handle its own routes under /api/.
     path('api/', include('core.urls')),
 ]
