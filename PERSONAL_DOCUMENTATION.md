@@ -15,6 +15,7 @@ DevLaunch is a coding practice platform for learning Django and React through ha
   1. [Registration serializer](#step-1--registration-serializer)
   2. [Registration API](#step-2--registration-api)
   3. [Login API and Simple JWT](#step-3--login-api-and-simple-jwt)
+  4. [Token refresh and logout API](#step-4--token-refresh-and-logout-api) · [Postman walkthrough](#step-4-postman)
 
 ## Technology stack
 
@@ -23,13 +24,13 @@ DevLaunch is a coding practice platform for learning Django and React through ha
 | Python 3.13.1 and `.venv` | Run the backend with a project-specific set of packages. |
 | Django 5.2.20 | Route requests, interact with the database and manage accounts and Admin. |
 | Django REST Framework (DRF) 3.18.3 | Validate input, select permissions, serialize data and return API responses. |
-| Simple JWT 5.5.1 and PyJWT 2.15.1 | Issue a signed token pair at login and check bearer access tokens. |
+| Simple JWT 5.5.1 and PyJWT 2.15.1 | Issue a signed pair at login, authenticate access, renew access and revoke refresh tokens in PostgreSQL. |
 | PostgreSQL 16 and Psycopg 3.3.11 | Store records and let Django send SQL to the database. |
 | python-dotenv 1.2.5 | Read local configuration from a private file. |
 | argon2-cffi 25.1.0 | Support Django's preferred password hasher. |
 | Django test runner, DRF API client and Python mock | Exercise models, serializers, HTTP behavior and controlled failures. |
 
-Package versions come from [requirements.txt](backend/requirements.txt). React, verification mail and token refresh remain future work.
+Package versions come from [requirements.txt](backend/requirements.txt). React, production browser credential storage and verification mail remain future work.
 
 ## Project folder structure
 
@@ -46,7 +47,7 @@ DEVLAUNCH/
 │   ├── .env.example              Setting names for a new checkout
 │   ├── backend/                  settings.py, urls.py, asgi.py and wsgi.py
 │   ├── core/                     Shared functionality and health API
-│   └── users/                    Registration, login, profile, admin, serializers, migrations and tests
+│   └── users/                    Registration, login, refresh, logout, profile model, admin and tests
 └── docs/
     ├── CODING_STANDARDS.md       Code and lesson conventions
     ├── DEVELOPMENT_PROGRESS.md   Historical commands, decisions and results
@@ -55,7 +56,7 @@ DEVLAUNCH/
 
 ## How to use the evidence
 
-In the foundation lessons, **Current** describes code inspected or checks repeated during Module 2 Step 1. **Historical** refers to the [development log](docs/DEVELOPMENT_PROGRESS.md) or an owner report. Each new lesson records its own test run. See [Module 2 Step 3](#step-3--login-api-and-simple-jwt) for the latest authentication checks. The [API contract](docs/architecture/API_CONTRACT.md) and [database design](docs/architecture/DATABASE_DESIGN.md) also include future work.
+In the foundation lessons, **Current** describes code inspected or checks repeated during Module 2 Step 1. **Historical** refers to the [development log](docs/DEVELOPMENT_PROGRESS.md) or an owner report. Each new lesson records its own test run. See [Module 2 Step 4](#step-4--token-refresh-and-logout-api) for the latest authentication checks and schema counts. The [API contract](docs/architecture/API_CONTRACT.md) and [database design](docs/architecture/DATABASE_DESIGN.md) also include future work.
 
 Commands below use the outer `backend/` directory. For interactive work, start at the repository root and run `cd backend`, then `source .venv/bin/activate`. With that environment active, `python` uses the same interpreter as `.venv/bin/python`. Historical setup commands describe how the project was built. Avoid repeating initialization in this checkout.
 
@@ -518,7 +519,7 @@ The registration view needs one place to normalize identity, check passwords and
 
 - [AGENTS.md](AGENTS.md) and [coding standards](docs/CODING_STANDARDS.md) make the implementation and learning requirements permanent.
 - [PERSONAL_DOCUMENTATION.md](PERSONAL_DOCUMENTATION.md) collects the lessons. [DEVELOPMENT_PROGRESS.md](docs/DEVELOPMENT_PROGRESS.md) records commands, evidence and pending decisions.
-- [users/serializers.py](backend/users/serializers.py#L40) adds `RegisterSerializer` beside the unchanged `UserProfileSerializer`.
+- [users/serializers.py](backend/users/serializers.py#L46) adds `RegisterSerializer` beside the unchanged `UserProfileSerializer`.
 - [users/tests.py](backend/users/tests.py) adds `RegisterSerializerTests`. Existing models, migrations, views and URLs are unchanged.
 
 #### 5. Implementation Explanation
@@ -710,7 +711,7 @@ All seven files already existed.
 | [users/tests.py](backend/users/tests.py) | Add 11 API tests alongside the existing serializer and model tests. |
 | [PERSONAL_DOCUMENTATION.md](PERSONAL_DOCUMENTATION.md) and [development progress](docs/DEVELOPMENT_PROGRESS.md) | Teach the flow and record decisions, commands and results. |
 
-The existing [RegisterSerializer](backend/users/serializers.py#L40) and [UserProfile](backend/users/models.py) are unchanged.
+The existing [RegisterSerializer](backend/users/serializers.py#L46) and [UserProfile](backend/users/models.py) are unchanged.
 
 #### 5. Implementation Explanation
 
@@ -985,7 +986,7 @@ A JWT is a compact string with a header, payload and signature. The header ident
 | Credential | Lifetime in this step | Use |
 |---|---|---|
 | Access token | 15 minutes | Identify the account on future protected API requests. |
-| Refresh token | 7 days | Intended for obtaining another access token later. No refresh endpoint exists yet. |
+| Refresh token | 7 days | Step 3 issues it. Step 4 adds renewal and logout. |
 | CSRF token | Rotated on successful login | Pair a browser write with the CSRF cookie. It does not identify the learner. |
 
 The project documents did not specify JWT lifetimes. These are the proposed backend-test values. The ten-attempt login limit has a separate 15-minute window.
@@ -995,11 +996,11 @@ The project documents did not specify JWT lifetimes. These are the proposed back
 | Existing file | Change |
 |---|---|
 | [requirements.txt](backend/requirements.txt) | Pin `djangorestframework-simplejwt==5.5.1` and its dependency `PyJWT==2.15.1`. |
-| [backend/settings.py](backend/backend/settings.py#L114) | Enable JWT authentication for DRF, set token lifetimes and configure the login rate. |
-| [users/serializers.py](backend/users/serializers.py#L130) | Map email to username, guard issuance and add the account summary. |
-| [users/views.py](backend/users/views.py#L38) | Apply the login rate limit, CSRF checks and token response handling. |
+| [backend/settings.py](backend/backend/settings.py#L116) | Enable JWT authentication for DRF, set token lifetimes and configure the login rate. |
+| [users/serializers.py](backend/users/serializers.py#L134) | Map email to username, guard issuance and add the account summary. |
+| [users/views.py](backend/users/views.py#L41) | Apply the login rate limit, CSRF checks and token response handling. |
 | [users/urls.py](backend/users/urls.py) | Register the new login path alongside registration. |
-| [users/tests.py](backend/users/tests.py#L446) | Add 13 API tests covering the full login flow and token checks. |
+| [users/tests.py](backend/users/tests.py#L448) | Add 13 API tests covering the full login flow and token checks. |
 | [Personal guide](PERSONAL_DOCUMENTATION.md) and [progress log](docs/DEVELOPMENT_PROGRESS.md) | Record implementation, configuration choices, verification and remaining decisions. |
 
 The project already includes `users.urls` under `api/auth/`. Its root URL configuration needed no change.
@@ -1025,7 +1026,7 @@ REST_FRAMEWORK = {
     },
 }
 
-# Use the proposed lifetimes for backend testing. No refresh route is enabled.
+# Keep the backend test lifetimes and Simple JWT's default rotation settings.
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=15),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
@@ -1151,7 +1152,7 @@ class LoginView(TokenObtainPairView):
 
 The inherited POST method builds the serializer, calls `is_valid(raise_exception=True)` and returns its validated result. Unlike registration, this view has no account to create and never calls `serializer.save()`. After success we [rotate the CSRF secret](https://docs.djangoproject.com/en/5.2/ref/csrf/#how-it-works), give the client a matching header and set `Cache-Control: no-store` so caches should not retain the token response.
 
-**Account routes.** Each `as_view()` turns a class into a callable for Django's URL resolver.
+**Account routes at Step 3.** Each `as_view()` turns a class into a callable for Django's URL resolver.
 
 ```python
 from django.urls import path
@@ -1191,7 +1192,7 @@ For a later protected request, DRF reads the Authorization header and verifies t
 
 #### 7. Database Impact
 
-Login reads `auth_user` and its one-to-one `users_userprofile` record. It creates no new account, profile, session or token table. The blacklist app is not installed. No schema changes were required. Simple JWT's default `UPDATE_LAST_LOGIN` remains false. Django can upgrade an outdated password hash during a successful password check.
+Login reads `auth_user` and its one-to-one `users_userprofile` record. Step 3 needed no token tables. Since [Step 4](#step-4--token-refresh-and-logout-api), Simple JWT records each new refresh token in PostgreSQL. Login creates no new account, profile or Django session. Simple JWT's default `UPDATE_LAST_LOGIN` remains false. Django can upgrade an outdated password hash during a successful password check.
 
 **Local troubleshooting.** A read-only audit found existing accounts with different username and email values and a missing profile. These records were left unchanged. An Admin account may still sign in to Django Admin while failing product login. Use a fresh disposable registration for the exercise below.
 
@@ -1309,7 +1310,7 @@ A separate Python client exercised real local HTTP using a temporary server and 
 - Send tokens and passwords only over HTTPS outside local development. Keep secrets out of logs, URLs, documentation and shared collections. The access and refresh values in the JSON response are for backend testing.
 - [ADR-13](docs/architecture/ARCHITECTURAL_DECISIONS.md#adr-13-email-login-and-simple-jwt) supersedes the original session choice for API login. Django Admin sessions and existing CSRF safeguards remain. Production browser delivery and storage are undecided. No JWT cookies or browser storage were added. Preserve secure, host-only HttpOnly cookie protections if cookies are selected.
 - The ten-attempt window uses the current per-process cache. A shared production limit and trusted proxy settings still need review. The local limit alone cannot coordinate several servers.
-- A refresh token is issued but cannot be exchanged here. Refresh rotation, revocation on logout or password reset and the treatment of existing access tokens must be decided before rollout. This step provides no automatic logout or revocation mechanism.
+- Step 3 issued refresh tokens without a renewal route. Step 4 supports renewal and revocation at logout with rotation off. Reset invalidation and the rollout policy for existing access tokens remain open.
 - The documented Simple JWT 5.5.1 [support matrix](https://django-rest-framework-simplejwt.readthedocs.io/en/stable/getting_started.html#requirements) does not list this checkout's Django 5.2 and DRF 3.18 combination. Local checks passed. Keep compatibility under review on upgrades.
 
 #### 13. Interview Revision Notes
@@ -1330,4 +1331,484 @@ A separate Python client exercised real local HTTP using a temporary server and 
 
 #### 14. Current Status and Next Step
 
-Step 3 is complete for local backend testing. Resolve the production token lifecycle and browser delivery decisions before enabling related endpoints. Email verification, token refresh, logout, password reset, profile APIs and frontend work remain pending explicit approval.
+Step 3 completed login for local backend testing. Step 4 adds token refresh and logout. Production browser delivery, email verification, password reset, profile APIs and frontend work remain separate.
+
+### Step 4 — Token refresh and logout API
+
+#### 1. Objective
+
+Renew access at `POST /api/auth/token/refresh/` and revoke one refresh token at `POST /api/auth/logout/`. Keep the registration and login URLs, credential checks, JSON responses and CSRF exchange from Steps 2 and 3.
+
+**What logout guarantees.** Once logout succeeds, that refresh token cannot obtain another access token. An access token already issued can still authenticate until its own expiry, subject to account and permission checks. The client should discard both tokens on logout.
+
+#### 2. Why Is This Required?
+
+Imagine Alex logs in at 09:00. The access token expires at 09:15. At 09:16 the client can still send the seven-day refresh token to get a new access token without asking for the password again. The new access token expires around 09:31. Renewing access leaves the original refresh expiry unchanged.
+
+If Alex logs out at 09:20, a later renewal using that refresh token fails. A copy of the 09:16 access token could still work for about eleven minutes. Logging out again cannot shorten that window.
+
+Django Admin uses a server-side session. Django can end it by clearing the session record and cookie. A signed JWT carries its own expiry. Deleting a client's copy leaves any other copy usable. Simple JWT's [blacklist app](https://django-rest-framework-simplejwt.readthedocs.io/en/stable/blacklist_app.html) lets the server remember which refresh credentials it has revoked.
+
+#### 3. Prerequisite Concepts
+
+| Term | What to look for |
+|---|---|
+| Access token | A short-lived credential sent as `Authorization: Bearer <access>`. DRF's `JWTAuthentication` validates it and loads the account. |
+| Refresh token | A longer-lived secret sent in the JSON field `refresh`. Possession can renew access, so protect it as carefully as the password. |
+| Claims | Signed values inside the JWT. `user_id` identifies the account, `token_type` identifies the purpose, `iat` is issue time, `exp` is expiry and `jti` identifies this particular token. |
+| Expiry and revocation | Expiry happens when time runs out. Revocation lets the server reject a token earlier. PostgreSQL can still contain an expired row. |
+| CSRF | Django compares the submitted header with the secret in the cookie and checks the request origin when present. Login changes the secret. See [Django's explanation](https://docs.djangoproject.com/en/5.2/ref/csrf/#how-it-works). |
+| Serializer and view | A serializer checks input. A view coordinates authentication, permissions and the response. Simple JWT's token views already know how to turn token errors into HTTP 401 responses. |
+| Inheritance | A subclass keeps its parent's behavior unless it overrides a method. `super()` calls the inherited implementation. This lets Simple JWT retain control of signing and revocation. |
+
+#### 4. Files Created or Modified
+
+All changes are in existing files. The migrations and token models already ship with Simple JWT.
+
+| File | Responsibility |
+|---|---|
+| [backend/backend/settings.py](backend/backend/settings.py#L49) | Enable the blacklist app. Keep the existing lifetimes and rotation settings. |
+| [backend/users/serializers.py](backend/users/serializers.py#L182) | Recheck the account and compare the refresh owner with the authenticated user before logout. |
+| [backend/users/views.py](backend/users/views.py#L81) | Apply CSRF, prevent caching of renewed access, require authentication at logout and return 204. |
+| [backend/users/urls.py](backend/users/urls.py) | Add two POST routes to the existing account prefix. |
+| [backend/users/tests.py](backend/users/tests.py#L611) | Exercise both routes, current account state, ownership and database effects in 18 tests. |
+| [README.md](README.md) and [backend/README.md](backend/README.md) | Point to the working flow and explain the database prerequisite for login. |
+| [API contract](docs/architecture/API_CONTRACT.md#local-authentication-in-module-2) | Separate today's local behavior from the planned versioned API. |
+| [Personal guide](PERSONAL_DOCUMENTATION.md) and [progress log](docs/DEVELOPMENT_PROGRESS.md) | Record the lesson, approvals, migration evidence and verification. |
+
+#### 5. Implementation Explanation
+
+##### Existing JWT configuration and the blacklist app
+
+[Step 3](#step-3--login-api-and-simple-jwt) explains `LoginSerializer` and `LoginView`. The serializer still maps a normalized email to Django's username, delegates authentication to Simple JWT and checks the account and profile before issuance. The view still rotates the CSRF secret on success and returns `user`, `access` and `refresh` in JSON with `Cache-Control: no-store`. DRF's default remains `rest_framework_simplejwt.authentication.JWTAuthentication`. Django Admin still uses sessions.
+
+These are the two complete settings blocks involved. `timedelta` is imported from Python's `datetime` module. Enabling the app lets the existing login code record newly issued refresh tokens automatically.
+
+```python
+from datetime import timedelta
+
+INSTALLED_APPS = [
+    'django.contrib.admin',
+    'django.contrib.auth',
+    'django.contrib.contenttypes',
+    'django.contrib.sessions',
+    'django.contrib.messages',
+    'django.contrib.staticfiles',
+    'rest_framework',
+    # Record issued refresh tokens so logout can revoke one before it expires.
+    'rest_framework_simplejwt.token_blacklist',
+    'core.apps.CoreConfig',
+    'users.apps.UsersConfig',
+]
+
+# Keep the backend test lifetimes and Simple JWT's default rotation settings.
+SIMPLE_JWT = {
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=15),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
+}
+```
+
+**Approved rotation policy for this step.** Both [Simple JWT rotation settings](https://django-rest-framework-simplejwt.readthedocs.io/en/stable/settings.html#rotate-refresh-tokens) stay at their existing `False` defaults. They are absent from the dictionary. The owner explicitly chose reuse until logout or the seven-day expiry. Installing the blacklist app allows explicit logout even with both switches off.
+
+| `ROTATE_REFRESH_TOKENS` | `BLACKLIST_AFTER_ROTATION` | Effect of one successful renewal |
+|---|---|---|
+| False | False | **Current.** Return a fresh access token. Reuse the original refresh token with its original expiry. |
+| True | False | Also return a replacement refresh token with a fresh lifetime. Older copies can still renew access until revoked or expired. |
+| True | True | With the blacklist app installed, issue a replacement and revoke the submitted refresh token. The client must keep the replacement. A later attempt with a copied old token fails. |
+
+`BLACKLIST_AFTER_ROTATION` only takes effect during rotation. Turning it on alone would leave the first row's behavior unchanged. With rotation and blacklisting together, a lost response could leave the client holding a revoked token. The current policy avoids replacement handling but leaves a copied refresh token usable for longer. CSRF rotation at login is independent of JWT rotation.
+
+##### Why the serializers add checks
+
+The standard refresh serializer checks a token and the account's active status. It has no knowledge of DevLaunch's profile, verification flag or email convention. The standard blacklist serializer can revoke a supplied token without comparing owners. These are the complete additions in `users/serializers.py` with the relevant imports.
+
+```python
+from django.contrib.auth.models import User
+from rest_framework import serializers
+from rest_framework.exceptions import AuthenticationFailed, PermissionDenied
+from rest_framework_simplejwt.serializers import (
+    TokenBlacklistSerializer,
+    TokenObtainPairSerializer,
+    TokenRefreshSerializer,
+)
+
+
+def validate_token_account(user):
+    # The account or its verification may have changed since login.
+    if not user.is_active or user.username != user.email or not hasattr(user, 'profile'):
+        raise AuthenticationFailed('No active account found for the given token.')
+    if not user.profile.is_email_verified:
+        raise PermissionDenied('Email verification is required.')
+
+
+class RefreshSerializer(TokenRefreshSerializer):
+    # The submitted secret is input only. Simple JWT builds the response.
+    refresh = serializers.CharField(write_only=True)
+
+    def validate(self, attrs):
+        # Verify the refresh token before trusting the account ID inside it.
+        refresh = self.token_class(attrs['refresh'])
+        try:
+            user = User.objects.select_related('profile').get(pk=refresh.get('user_id'))
+            validate_token_account(user)
+            # Simple JWT handles access token creation and any configured rotation.
+            return super().validate(attrs)
+        except User.DoesNotExist as error:
+            # The account can disappear before either lookup, including Simple JWT's.
+            raise AuthenticationFailed(self.error_messages['no_active_account']) from error
+
+
+class LogoutSerializer(TokenBlacklistSerializer):
+    def validate_refresh(self, value):
+        # DRF has authenticated the access token. Check the signed refresh token
+        # belongs to that same account before the parent serializer revokes it.
+        user = self.context['request'].user
+        validate_token_account(user)
+        refresh = self.token_class(value)
+        if refresh.get('user_id') != str(user.pk):
+            raise PermissionDenied('This refresh token belongs to another account.')
+        return value
+```
+
+1. `self.token_class` is Simple JWT's `RefreshToken`. Passing an existing string asks the library to verify its signature, expiry, type and blacklist status before we trust any claims. The client cannot choose the owner by adding a separate `user_id` to the JSON.
+2. `select_related('profile')` loads the account and its one-to-one profile in one query. A missing profile or mismatched addresses fail with 401. An unverified profile fails with 403. Simple JWT 5.5.1 looks up the account again during refresh. Catching `User.DoesNotExist` also handles deletion between the lookups and avoids a server error.
+3. `super().validate(attrs)` lets `TokenRefreshSerializer` perform its standard checks and issue the new access token. `write_only=True` keeps the submitted secret out of normal field output. Simple JWT's view returns the result of validation, which here contains only `access`.
+4. For logout, `self.context['request'].user` comes from DRF authentication. The library puts the user ID in its tokens as text, so `str(user.pk)` makes the comparison consistent. A valid refresh token belonging to somebody else stops here with 403.
+5. DRF runs `validate_refresh()` before the inherited `TokenBlacklistSerializer.validate()`. Returning the original value lets the parent validate it and call `blacklist()`. Both serializers therefore check a valid token twice. The extra checks let us enforce account rules before either operation while retaining Simple JWT's normal handling. There is no custom token creation or revocation algorithm.
+
+##### Why the views extend Simple JWT
+
+A JWT exchange has no ordinary CRUD resource to save. Simple JWT already provides DRF generic views for both operations, including token error handling. Directly exposing them would miss the project's CSRF safeguards. Bare `TokenBlacklistView` also skips bearer authentication and returns `200 {}`. The [planned logout contract](docs/architecture/API_CONTRACT.md#post-apiv1authlogout) requires a logged-in caller, CSRF and an empty 204. These are the new classes and relevant imports in `users/views.py`.
+
+```python
+from django.utils.decorators import method_decorator
+from django.views.decorators.csrf import csrf_protect
+from rest_framework import status
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework_simplejwt.authentication import JWTAuthentication
+from rest_framework_simplejwt.views import TokenBlacklistView, TokenObtainPairView, TokenRefreshView
+
+from .serializers import LoginSerializer, LogoutSerializer, RefreshSerializer, RegisterSerializer
+
+
+class RefreshView(TokenRefreshView):
+    # The refresh token proves identity even when the access token has expired.
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    serializer_class = RefreshSerializer
+
+    @method_decorator(csrf_protect)
+    def post(self, request, *args, **kwargs):
+        # Check the same CSRF cookie and header as login. Keep tokens out of caches.
+        response = super().post(request, *args, **kwargs)
+        response['Cache-Control'] = 'no-store'
+        return response
+
+
+class LogoutView(TokenBlacklistView):
+    # Simple JWT's token views skip authentication by default. Logout requires
+    # a bearer access token so the serializer can check ownership before revocation.
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsAuthenticated]
+    serializer_class = LogoutSerializer
+
+    @method_decorator(csrf_protect)
+    def post(self, request, *args, **kwargs):
+        # The parent raises an error for an invalid token. Only success returns 204.
+        super().post(request, *args, **kwargs)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+```
+
+- `AllowAny` lets a client reach refresh after the access token expires. The empty authentication list ignores a stale bearer header. The serializer still needs a valid refresh token and a currently eligible user.
+- `JWTAuthentication` sets `request.user` for logout. `IsAuthenticated` rejects an anonymous request. Django's `csrf_protect` runs on the POST method, so a request without bearer authentication can fail before CSRF is checked.
+- Both parent POST methods build the serializer and run `is_valid(raise_exception=True)`. Simple JWT converts a `TokenError` into a 401 with code `token_not_valid`. Only successful logout reaches the empty `Response`. The token views have no separate `serializer.save()` call.
+
+##### Complete account routes
+
+[Project routing](backend/backend/urls.py) already includes `users.urls` under `api/auth/`. Each `path()` matches the remaining segment. `as_view()` supplies the callable that dispatches the request to the class.
+
+```python
+from django.urls import path
+
+from .views import LoginView, LogoutView, RefreshView, RegisterView
+
+
+urlpatterns = [
+    # as_view() gives Django a callable that handles each registration request.
+    path('register/', RegisterView.as_view(), name='register'),
+    # The project includes these account routes under /api/auth/.
+    path('login/', LoginView.as_view(), name='login'),
+    # Refresh can renew expired access. Logout requires the owner's live access token.
+    path('token/refresh/', RefreshView.as_view(), name='token_refresh'),
+    path('logout/', LogoutView.as_view(), name='logout'),
+]
+```
+
+#### 6. Internal Working
+
+Follow one successful login. The same refresh token is used for both renewal and logout.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant V as DevLaunch views
+    participant S as Serializers and Simple JWT
+    participant D as PostgreSQL
+    C->>V: Login with credentials and CSRF
+    V->>S: Authenticate and check verified profile
+    S->>D: Record outstanding refresh token
+    V-->>C: 200 with both tokens and fresh CSRF
+    C->>V: POST refresh with refresh token and CSRF
+    V->>S: Validate the refresh token
+    S->>D: Check blacklist and current account
+    S-->>V: New access token
+    V-->>C: 200 with access only
+    C->>V: POST logout with bearer access, refresh and CSRF
+    V->>S: Check account and compare owners
+    S->>D: Link a blacklist entry to the outstanding token
+    V-->>C: 204 with empty body
+    C->>V: Attempt another refresh with the same token
+    V->>S: Validate the refresh token
+    S->>D: Find its identifier on the blacklist
+    V-->>C: 401 token_not_valid
+```
+
+**Refresh.** The view checks CSRF. DRF checks for a nonempty `refresh` field. Simple JWT verifies the submitted token. DevLaunch checks the current owner and profile before allowing Simple JWT to issue access. The access token has its own `jti` and expiry. No new refresh row is needed.
+
+**Logout.** Authentication checks the bearer token and retrieves the active user. Permission and CSRF checks run before validation. The serializer checks the account and matches the validated refresh owner. The library finds or creates the outstanding record by `jti` and records revocation. A subsequent request using that refresh token fails during token validation, before a second write. Another login by the same learner has a different `jti` and stays usable.
+
+#### 7. Database Impact
+
+The owner approved the twelve bundled migrations and temporary schema CREATE. The private development database went from **19 migrations and 11 tables** to **31 migrations and 13 tables**. No project migration was generated. Django's User and the DevLaunch profile schema stayed unchanged.
+
+| Bundled migrations | What they do |
+|---|---|
+| `0001` | Create both models and the unique link from a blacklist row to an outstanding token. |
+| `0002` through `0006` | Add a temporary text ID, copy old UUID IDs into it, enforce uniqueness, drop the old UUID column and rename the text field to `jti`. The new tables had no prior tokens to convert here. |
+| `0007`, `0008` and `0010` | Allow a missing user or creation time and update the two primary keys to big integers. This installed package skips number `0009`. |
+| `0011` through `0013` | Reconcile migration history, use `SET_NULL` for deleted users and update model display options. |
+
+**Two models supplied by Simple JWT**
+
+| PostgreSQL table | Fields and purpose |
+|---|---|
+| `token_blacklist_outstandingtoken` | `OutstandingToken` records a refresh token. It has a bigint primary key `id`, nullable integer `user_id`, unique `jti` of up to 255 characters, full token text in `token`, nullable `created_at` and required `expires_at`. Both timestamps include time zone information. |
+| `token_blacklist_blacklistedtoken` | `BlacklistedToken` records a revocation. It has a bigint primary key `id`, a required unique bigint `token_id` pointing to the outstanding row, and `blacklisted_at` set on creation. |
+
+**User to OutstandingToken.** A learner can log in several times, so one User can have many outstanding tokens. A `ForeignKey` stores the account's integer ID. Django uses `on_delete=SET_NULL` so an account deletion leaves the token record with a null owner. The refresh endpoint rejects a missing account. There is no explicit `related_name`. Use `user.outstandingtoken_set` in the reverse direction.
+
+**OutstandingToken to BlacklistedToken.** A token can have zero or one revocation. A `OneToOneField` makes `token_id` unique, so two rows cannot revoke the same outstanding record. Django uses `on_delete=CASCADE` to remove the matching revocation when an outstanding record is deleted. There is no custom `related_name`. Reverse access is `outstanding.blacklistedtoken` when the row exists. Both foreign keys are deferred in PostgreSQL. Django applies the deletion behavior described here.
+
+This read-only ORM exercise counts records without displaying credentials. It produces no output if the sample account does not exist. The last query uses the one-to-one relationship to check whether the first outstanding record has a revocation.
+
+```python
+from django.contrib.auth.models import User
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+
+user = User.objects.filter(username='alex+step4@example.com').first()
+if user is not None:
+    print(user.outstandingtoken_set.count())
+    outstanding = OutstandingToken.objects.filter(user=user).first()
+    if outstanding is not None:
+        print(BlacklistedToken.objects.filter(token=outstanding).exists())
+```
+
+An outstanding row alone does not prove a token is usable. A token may have expired or been blacklisted. The migrations do not backfill credentials issued before installation. A still-valid older token can be used, and logout can create its missing outstanding record before blacklisting it. Never delete a live revocation to tidy the database. For maintenance, Simple JWT recommends running `python manage.py flushexpiredtokens` daily to remove expired records. No cleanup job was scheduled or run here.
+
+#### 8. API Details
+
+The [local API](docs/architecture/API_CONTRACT.md#local-authentication-in-module-2) uses the existing `/api/auth/` prefix and trailing slash. The planned `/api/v1/auth/logout` has the same authentication, CSRF and success status requirements. The contract did not designate a versioned refresh path. No versioned alias or new browser storage policy was introduced.
+
+| Detail | Refresh | Logout |
+|---|---|---|
+| Method and URL | `POST http://127.0.0.1:8000/api/auth/token/refresh/` | `POST http://127.0.0.1:8000/api/auth/logout/` |
+| View | `RefreshView(TokenRefreshView)` | `LogoutView(TokenBlacklistView)` |
+| Serializer | `RefreshSerializer(TokenRefreshSerializer)` | `LogoutSerializer(TokenBlacklistSerializer)` |
+| Authentication and permission | No access header required. `AllowAny` plus valid refresh and current account checks. | `JWTAuthentication`, `IsAuthenticated` and a valid refresh token owned by that account. |
+| CSRF | Cookie and matching header | Cookie and matching header |
+| JSON body | `{"refresh":"<refresh-token>"}` | `{"refresh":"<refresh-token>"}` |
+| Success | 200 `{"access":"<new-access-token>"}` with `Cache-Control: no-store` | 204 No Content. Empty body. |
+
+Each error below assumes earlier checks passed. Registration and login still use the [Step 2](#step-2--registration-api) and [Step 3](#step-3--login-api-and-simple-jwt) responses.
+
+| Request or condition | Status and response |
+|---|---|
+| Either route with `{}` | 400 `{"refresh":["This field is required."]}` |
+| Either route with `{"refresh":""}` | 400 `{"refresh":["This field may not be blank."]}` |
+| Malformed refresh | 401 `{"detail":"Token is invalid","code":"token_not_valid"}` |
+| Expired refresh | 401 `{"detail":"Token is expired","code":"token_not_valid"}` |
+| Access token passed in the refresh field | 401 `{"detail":"Token has wrong type","code":"token_not_valid"}` |
+| Refresh after logout or a repeated logout with valid access | 401 `{"detail":"Token is blacklisted","code":"token_not_valid"}` |
+| Missing bearer at logout | 401 `{"detail":"Authentication credentials were not provided."}` |
+| Invalid or expired logout bearer | 401 with `detail`, `code: token_not_valid` and a `messages` list from `JWTAuthentication`. |
+| Refresh for a deleted or inactive account, missing profile or conflicting identity | 401 `{"detail":"No active account found for the given token."}` |
+| Unverified profile | 403 `{"detail":"Email verification is required."}` |
+| Logout with another account's valid refresh | 403 `{"detail":"This refresh token belongs to another account."}`. No revocation. |
+| CSRF check fails | 403 from Django. The response may be an HTML page. |
+| Unsupported method after permission checks | 405. For GET the response is `{"detail":"Method \"GET\" not allowed."}`. |
+
+<a id="step-4-postman"></a>
+
+#### 9. Postman Testing
+
+**Local setup.** Start the [private PostgreSQL instance](backend/README.md#run-this-checkout) if needed. From the repository root run the following commands. The migration check should exit successfully before testing login.
+
+```bash
+cd backend
+source .venv/bin/activate
+python manage.py migrate --check
+python manage.py runserver 127.0.0.1:8000 --noreload
+```
+
+Use one private Postman session with the cookie jar enabled. Keep the hostname `127.0.0.1` throughout. Choose an unused disposable test address. Replace `{{test_password}}` with the same strong test password in both fields, or use a private local variable. The remaining placeholders also represent private local values. Avoid syncing secrets or saving response examples with real tokens.
+
+**Request settings for every step**
+
+| Request | Authorization, headers and body |
+|---|---|
+| OPTIONS | **No Auth**, `Accept: application/json`, **Body → none**. Expect 200 with DRF metadata, `X-CSRFToken` in the response headers and a `csrftoken` cookie in the jar. |
+| All POSTs | **Body → raw → JSON**. Add `Accept: application/json`, `Content-Type: application/json` and `X-CSRFToken: {{csrf}}`. The jar supplies `Cookie: csrftoken=<cookie-value>`. Use the masked header from the latest OPTIONS on registration or login, or the fresh header after login. |
+| Logout only | Select **Authorization → Bearer Token** and paste `{{access}}`. Postman builds `Authorization: Bearer {{access}}`. Use **No Auth** on the other requests. |
+
+**1. Register a disposable learner.** Send `OPTIONS http://127.0.0.1:8000/api/auth/register/`. Copy the response's `X-CSRFToken` to `{{csrf}}`. Send `POST http://127.0.0.1:8000/api/auth/register/`.
+
+```json
+{
+  "first_name": "Alex",
+  "last_name": "Rivera",
+  "email": "Alex+Step4@Example.com",
+  "password": "{{test_password}}",
+  "confirm_password": "{{test_password}}"
+}
+```
+
+Expect **201 Created** with `{"first_name":"Alex","last_name":"Rivera","email":"alex+step4@example.com"}`. Manual signup persists in the database attached to the server. No email is sent.
+
+**2. Log in.** Send `OPTIONS http://127.0.0.1:8000/api/auth/login/` and update `{{csrf}}`. Send `POST http://127.0.0.1:8000/api/auth/login/`.
+
+```json
+{"email":"alex+step4@example.com","password":"{{test_password}}"}
+```
+
+For a fresh signup, expect **403** with `{"detail":"Email verification is required."}`. For this disposable local test account only, an authorized administrator can open [Admin user profiles](http://127.0.0.1:8000/admin/users/userprofile/) in a separate browser, search for the address, set **Is email verified** and save. This simulates verification for testing. A real account still needs proof of mailbox ownership. Alternatively, use an already verified local test account. Repeat login OPTIONS and POST with the right credentials.
+
+**3. Capture the token pair and the new CSRF header.** A successful login returns **200 OK**. The account ID will vary.
+
+```json
+{
+  "refresh": "<refresh-token>",
+  "access": "<access-token>",
+  "user": {
+    "id": 1,
+    "email": "alex+step4@example.com",
+    "role": "learner",
+    "plan_tier": "free_beta",
+    "is_email_verified": true
+  }
+}
+```
+
+Keep the two strings separately as `{{refresh}}` and `{{access}}` without quotation marks. **Replace `{{csrf}}` with the successful login response's `X-CSRFToken`.** The cookie jar now holds the rotated cookie. The pre-login header will fail.
+
+**4. Renew access.** Send `POST http://127.0.0.1:8000/api/auth/token/refresh/` with No Auth and the shared POST headers.
+
+```json
+{"refresh":"{{refresh}}"}
+```
+
+Expect **200 OK** with `{"access":"<new-access-token>"}`. Replace `{{access}}` with the returned value. Keep `{{refresh}}` unchanged. You can repeat this request before logout and receive another access token.
+
+**5. Log out.** Send `POST http://127.0.0.1:8000/api/auth/logout/` with the shared POST headers and `Authorization: Bearer {{access}}`.
+
+```json
+{"refresh":"{{refresh}}"}
+```
+
+Expect **204 No Content**. The response body should be empty. A normal client should discard both credentials now. Retain the disposable test values only for the next rejection check.
+
+**6. Attempt reuse.** Select No Auth again. Send `POST http://127.0.0.1:8000/api/auth/token/refresh/` with the same CSRF pair and `{"refresh":"{{refresh}}"}`. Expect **401 Unauthorized**.
+
+```json
+{"detail":"Token is blacklisted","code":"token_not_valid"}
+```
+
+Repeating the logout request with a still-valid bearer gives the same 401. Remove the disposable token, password and CSRF values from Postman when finished. Stop the server with Ctrl+C.
+
+**Troubleshooting.** A 404 often means the wrong prefix or a missing slash. For an HTML 403, repeat OPTIONS on login, check the cookie jar and update the CSRF header. For a 401 at logout, check the bearer token first. If access expired, refresh before logout while the refresh token is still valid. If refresh expired or was revoked, sign in again. A 429 at registration or login means wait for `Retry-After`. If login reports a missing blacklist table, check `showmigrations token_blacklist` on the database used by that server and review the migration plan. Never reset the database.
+
+#### 10. Commands Executed
+
+Commands ran from the outer `backend/` directory. The following is a record of this checkout. The development migration has already run. See the [migration log](docs/DEVELOPMENT_PROGRESS.md#step-4-blacklist-migrations) for the permission checks and the [test guard](docs/DEVELOPMENT_PROGRESS.md#step-4-command-log) for the required isolated database settings.
+
+| Command | Purpose |
+|---|---|
+| `.venv/bin/python manage.py shell -c` | Inspect effective lifetimes, rotation flags, URL resolution and reverse ORM names without printing credentials. |
+| `.venv/bin/python manage.py check` and `.venv/bin/python manage.py check --database default` | Check Django and PostgreSQL configuration. |
+| `.venv/bin/python -m pip --disable-pip-version-check --no-cache-dir check` | Check existing package dependencies. |
+| `.venv/bin/python manage.py showmigrations token_blacklist` | Compare the list of applied migrations before and after. |
+| `.venv/bin/python manage.py migrate token_blacklist --plan` and `.venv/bin/python manage.py sqlmigrate token_blacklist 0001` | Review the operations and first migration's SQL alongside all twelve bundled migration files. |
+| `.venv/bin/python manage.py migrate token_blacklist --noinput` | Apply only the approved app migrations with a temporary schema privilege. |
+| `.venv/bin/python manage.py migrate --plan` and `.venv/bin/python manage.py migrate --check` | Confirm there are no remaining operations. |
+| `pg_ctl` and read-only `psql` queries | Confirm the private cluster, table ownership, columns, constraints, row counts, privileges and test database cleanup. |
+| `.venv/bin/python manage.py test users.tests.RefreshAndLogoutAPITests --verbosity 2` | Run just the new cases in a temporary database. |
+| `.venv/bin/python manage.py test core users --verbosity 2` | Run the full regression suite in a fresh temporary database. |
+| `.venv/bin/python manage.py shell` | Run an independent HTTP client against a temporary loopback server and isolated database. |
+| `git diff --check` and `git status --short --branch` | Inspect whitespace and the scope of the edits. |
+
+#### 11. Testing Results
+
+**Fresh Step 4 checks on 31 December 2026.** Both Django checks found zero issues. The dependency check found no broken requirements. All twelve blacklist migrations were applied. PostgreSQL showed the two extra tables, six validated constraints and no remaining schema CREATE or database creation permission for the application role.
+
+| Evidence | Result |
+|---|---|
+| Final focused suite | **18 of 18 passed.** Refresh returned a distinct 15-minute access token even with expired access in the header. Two exchanges accepted the same refresh token. Missing, malformed, expired and wrong-type inputs failed. |
+| Logout and authorization | Verified empty 204, database linkage, rejection on replay and repeat, still-valid access after logout, independent logins, a pre-installation token without an outstanding row, wrong owner and missing, invalid, expired or wrong-type bearer. |
+| Shared protection | Both routes enforced CSRF and rejected unsupported methods. Inactive or deleted users, mismatched identities and missing or unverified profiles were blocked. |
+| Final regression suite | **69 of 69 passed in 2.436 seconds.** The 18 new tests and the previous 51 all passed. The previous tests include 13 login, 11 registration API, 13 registration serializer, 11 profile and account tests and three health tests. |
+| Separate loopback HTTP requests | OPTIONS 200, signup 201, unverified login 403, verified login 200 after changing the disposable profile, refresh 200, anonymous logout 401, logout with renewed access 204, replay 401 and repeated logout 401. The test database had one outstanding and one matching blacklisted row. |
+
+The [Step 3 run](#step-3--login-api-and-simple-jwt) originally reported 51 tests. Those tests ran again here. During Step 4 the first focused and full runs passed 17 and 68 tests. The final counts include an additional check for tokens issued before installation. Django removed the temporary databases. The loopback server stopped. Postman and manual browser Admin testing were not run. Rotation-enabled behavior was outside the approved configuration.
+
+**Reading one test.** The test setup signs in a verified test account with CSRF enforcement. `post_refresh()` sends the stored refresh value. `logout()` also supplies the bearer. This method checks both the API error and the number of rows after repeating logout.
+
+```python
+def test_blacklisted_token_cannot_refresh_or_log_out_again(self):
+    self.assertEqual(self.logout().status_code, status.HTTP_204_NO_CONTENT)
+    for response in (self.post_refresh(), self.logout()):
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(response.json(), {
+            'detail': 'Token is blacklisted', 'code': 'token_not_valid',
+        })
+    self.assertEqual(BlacklistedToken.objects.count(), 1)
+```
+
+#### 12. Security Considerations
+
+- A leaked refresh token can renew access without an existing access token. CSRF protects browser requests. It does not establish token ownership. Use HTTPS outside local testing, keep tokens out of URLs, logs, screenshots and shared collections, and discard both values at logout.
+- `OutstandingToken.token` stores the complete encoded secret. Treat database reads, backups and access to the bundled token Admin pages as sensitive. A JWT signature protects integrity. Its claims can still be read.
+- The server revokes one refresh credential. Other logins stay usable. Requests that already passed validation may finish, and previously issued access tokens keep their own expiry. No custom access blacklist, session-wide revocation or socket shutdown was added.
+- The current API returns JSON for backend testing. Browser token transport and storage remain open. No JWT cookie or frontend storage was added. Retain CSRF and exact-origin protections in any later browser design.
+- Before rollout, review shared throttling, an independent signing key, credential invalidation on password reset, preview and socket revocation, and expired-token cleanup. The [Simple JWT 5.5.1 support list](https://django-rest-framework-simplejwt.readthedocs.io/en/stable/getting_started.html#requirements) omits the installed Django 5.2 and DRF 3.18 combination. The tests establish the behavior of this checkout.
+
+#### 13. Interview Revision Notes
+
+**Why have two tokens?** Access is short-lived and used on ordinary protected requests. Refresh allows renewal without asking the learner to send the password repeatedly.
+
+**Why can refresh work with expired access?** The endpoint validates the refresh credential independently and looks up the current account.
+
+**Why require both tokens for logout?** The bearer identifies the caller. The refresh token identifies which credential to revoke. Matching owners prevents one account from logging out another.
+
+**Why can a validly signed token fail?** It may have expired, have the wrong type, appear on the blacklist or refer to an account that no longer qualifies.
+
+**Why store two records instead of deleting the outstanding row?** The blacklist entry is the evidence of revocation. Absence from the outstanding list alone does not invalidate a signature.
+
+**Does logout invalidate every JWT?** No. This logout revokes the submitted refresh token only. An issued access token can remain valid for the rest of its 15-minute lifetime.
+
+**Does blacklisting need rotation?** No. Logout explicitly revokes a token. Automatic revocation after renewal only applies when both rotation options are enabled.
+
+**Why does repeated logout give 401?** The second request supplies a token already rejected by Simple JWT. The database still has just one revocation record.
+
+#### 14. Current Status and Next Step
+
+Module 2 Step 4 is complete for local backend testing. The owner approved both rotation options staying off and the twelve bundled migrations with temporary schema CREATE. There are no pending database migrations. The next implementation step requires explicit owner approval. The User Profile API is a possible next scope. Email verification, password reset, frontend work and rollout decisions remain separate. No commit or push was made.
