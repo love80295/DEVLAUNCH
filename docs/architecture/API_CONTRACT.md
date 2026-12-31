@@ -6,7 +6,7 @@
 
 ## 1. Read the contract
 
-**Implementation status.** These routes are planned. The backend currently uses Django's built-in User and a separate [UserProfile](DATABASE_DESIGN.md#22-users_userprofile-userprofile). Account IDs in these examples are integers. UUIDs for other resources remain unchanged. Simple JWT is approved for the future API. Earlier session-cookie examples describe the original browser design. Token delivery, refresh and revocation details remain open.
+**Implementation status.** The versioned routes below describe the planned API. The backend uses Django's built-in User and a separate [UserProfile](DATABASE_DESIGN.md#22-users_userprofile-userprofile). Account IDs in these examples are integers. UUIDs for other resources remain unchanged. See [local authentication](#local-authentication-in-module-2) for the working paths. Earlier session-cookie examples describe the original browser design.
 
 Unless marked public, calls require an authenticated, active account with a verified profile. Check ownership on **every** workspace, file, attempt, interaction, submission and socket. Derive the user from authenticated credentials. A role or resource ID in a request cannot confer access. Examples abbreviate UUIDs.
 
@@ -52,7 +52,7 @@ The cookie identifies the session. The CSRF header protects a browser write. Own
 
 ### Identity decisions before registration
 
-**Approved in Module 1, Step 4.** Use the built-in Django User, manager and authentication backend. The user supplies one email address. The following rules describe future API behavior. Only the underlying schema is installed.
+**Approved in Module 1, Step 4.** Use the built-in Django User, manager and authentication backend. The user supplies one email address. The following rules cover current registration and login as well as future account features.
 
 1. Trim surrounding whitespace, apply Django's `User.normalize_username()` (Unicode NFKC), then lowercase the whole address. Use the same operation on registration, login, recovery, imports and any future address change. Preserve dots and plus tags. For example, ` Alex+Lab@Example.COM ` becomes `alex+lab@example.com`.
 2. Require a valid email that also passes [Django username validation](https://docs.djangoproject.com/en/5.2/ref/contrib/auth/#django.contrib.auth.models.User.username). Limit the normalized value to 150 characters and reject unsupported characters. For example, `a!b@example.com` is a valid email that fails username validation. Return a validation error for incompatible addresses. Never truncate them.
@@ -61,11 +61,24 @@ The cookie identifies the session. The CSRF header protects a browser write. Own
 5. Call `authenticate(username=normalized_email, password=password)`. Check the account is active, the two stored fields match the normalized address, and the profile exists and is verified before issuing tokens. Use the same canonical username for recovery. Change both fields together and clear verification whenever an address changes.
 6. Django Admin, `createsuperuser` and raw ORM writes do not automatically enforce this convention. Enter the same normalized email in both prompts when creating a superuser. Keep these fields synchronized on manual edits. Do not use arbitrary admin edits for product email changes. Before enabling product login, audit accounts created outside signup and restrict paths that bypass verification. The email column alone permits duplicates.
 
-**Simple JWT** is selected for DRF in [ADR-13](ARCHITECTURAL_DECISIONS.md#adr-13-email-login-and-simple-jwt). Decide token transport, storage, expiry, refresh rotation, revocation, CSRF and socket/preview integration in the authentication module. Django Admin keeps its standard sessions. No JWT package, authentication endpoints or token configuration have been added.
+**Simple JWT** is selected for DRF in [ADR-13](ARCHITECTURAL_DECISIONS.md#adr-13-email-login-and-simple-jwt). Django Admin keeps its standard sessions. Production browser delivery and storage, reset invalidation, socket and preview integration and the final versioned refresh path remain open.
 
 The current read-only profile serializer returns profile ID, user ID, role, plan, verification status and timestamps. The display name in the planned registration payload still requires future profile work.
 
 > **Plain English:** Used on Login, Register, Verify Email, and Forgot Password pages.
+
+### Local authentication in Module 2
+
+The backend test routes use `/api/auth/` and trailing slashes. For each POST send the CSRF cookie and matching `X-CSRFToken`. Obtain them with OPTIONS on registration or login. Use the new pair from a successful login. The [Step 4 guide](../../PERSONAL_DOCUMENTATION.md#step-4--token-refresh-and-logout-api) includes exact examples and errors. The versioned examples below remain plans.
+
+| Local POST | Credential and result |
+|---|---|
+| `/api/auth/register/` | Public signup with email, password, confirmation and optional names. Returns 201 and creates an unverified profile. |
+| `/api/auth/login/` | Email and password for an active, verified account. Returns 200 with a user summary, a 15-minute access token and a seven-day refresh token in JSON. |
+| `/api/auth/token/refresh/` | Send `{"refresh":"<refresh-token>"}` without requiring a bearer header. Recheck the account. Return 200 with `{"access":"<new-access-token>"}`. Rotation stays off. |
+| `/api/auth/logout/` | Send the same JSON with the owner's bearer access token. Revoke just that refresh token and return an empty 204. The client discards both credentials. |
+
+An invalid, expired, wrong-type or blacklisted refresh token returns 401. Repeating logout with the same token and valid access also returns 401. Another account's valid refresh token at logout returns 403. Previously issued access tokens retain their own expiry.
 
 ### Alex registers and signs in
 
