@@ -80,6 +80,15 @@ The backend test routes use `/api/auth/` and trailing slashes. For each POST sen
 
 An invalid, expired, wrong-type or blacklisted refresh token returns 401. Repeating logout with the same token and valid access also returns 401. Another account's valid refresh token at logout returns 403. Previously issued access tokens retain their own expiry.
 
+**Current user's profile.** The [Step 5 API](../../PERSONAL_DOCUMENTATION.md#step-5--user-profile-api) uses `/api/auth/profile/` for the fields available in the local database. Both methods use the bearer access token to select the active, verified user. No user ID is needed.
+
+| Method | Local behavior |
+|---|---|
+| GET | Return 200 with `id`, `first_name`, `last_name`, `email` and the seven read-only fields of the nested `profile`. |
+| PATCH | Require the CSRF cookie and matching header. Accept either or both names, up to 150 characters each. Ignore read-only and unlisted fields. Return 200 with the updated representation or 400 for invalid names. |
+
+Missing or invalid authentication, a missing profile or conflicting account addresses produce 401. Lost verification or a failed CSRF check produces 403. HEAD and OPTIONS retain their standard authenticated behavior. The versioned profile and current-user examples below remain planned.
+
 ### Alex registers and signs in
 
 ```mermaid

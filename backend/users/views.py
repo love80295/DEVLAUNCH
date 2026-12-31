@@ -2,14 +2,21 @@ from django.middleware.csrf import get_token, rotate_token
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect
 from rest_framework import status
-from rest_framework.generics import CreateAPIView
+from rest_framework.generics import CreateAPIView, RetrieveUpdateAPIView
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle, ScopedRateThrottle
 from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework_simplejwt.views import TokenBlacklistView, TokenObtainPairView, TokenRefreshView
 
-from .serializers import LoginSerializer, LogoutSerializer, RefreshSerializer, RegisterSerializer
+from .serializers import (
+    LoginSerializer,
+    LogoutSerializer,
+    ProfileSerializer,
+    RefreshSerializer,
+    RegisterSerializer,
+    validate_token_account,
+)
 
 
 # Check CSRF on the inherited POST method even when the visitor is anonymous.
@@ -104,3 +111,19 @@ class LogoutView(TokenBlacklistView):
         # The parent raises an error for an invalid token. Only success returns 204.
         super().post(request, *args, **kwargs)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+# Require the login CSRF cookie and header on the inherited PATCH method.
+@method_decorator(csrf_protect, name='patch')
+class ProfileView(RetrieveUpdateAPIView):
+    serializer_class = ProfileSerializer
+    # The project's JWTAuthentication loads request.user from the access token.
+    permission_classes = [IsAuthenticated]
+    # The generic view also supports PUT. Only partial edits are allowed here.
+    http_method_names = ['get', 'patch', 'head', 'options']
+
+    def get_object(self):
+        # Recheck the account and verified profile in case either changed since login.
+        # Always use the authenticated account, even if a client sends another ID.
+        validate_token_account(self.request.user)
+        return self.request.user

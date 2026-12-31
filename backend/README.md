@@ -1,8 +1,8 @@
 # DevLaunch backend
 
-Django and Django REST Framework (DRF) use PostgreSQL 16 for local development. The `core` and `users` apps are registered. There are no DevLaunch API endpoints yet.
+Django and Django REST Framework (DRF) use PostgreSQL 16 for local development. The backend exposes health, registration, login, token refresh and logout. See the [Postman walkthrough](../PERSONAL_DOCUMENTATION.md#step-4-postman) for local testing.
 
-**Module 1, Step 4 complete.** This checkout has 19 migrations applied and 11 tables. Check status with `python manage.py showmigrations` and `python manage.py migrate --plan`. The local database uses Django User and a one-to-one UserProfile.
+**Module 2, Step 4.** The verified local database has 31 applied migrations and 13 tables. Check status with `python manage.py showmigrations` and `python manage.py migrate --plan`. Login now requires Simple JWT's blacklist tables. For an older database, review `python manage.py migrate token_blacklist --plan` and follow the [approved migration procedure](../docs/DEVELOPMENT_PROGRESS.md#step-4-blacklist-migrations) before testing. The application role normally lacks schema CREATE.
 
 ## Run this checkout
 
@@ -130,7 +130,7 @@ python manage.py shell -c "from django.db import connection; c = connection.curs
 
 Expect `postgresql (1, 'devlaunch')`. Django's ordinary system check can pass even if the database is offline. Opening a cursor makes Django's PostgreSQL backend ask Psycopg to connect. Psycopg uses the PostgreSQL client library to authenticate and exchange queries and results. It converts the returned integer and text to Python values. A failed connection raises an error. There is no SQLite fallback.
 
-With a working database, start Django locally with `python manage.py runserver 127.0.0.1:8000 --noreload`. Open <http://127.0.0.1:8000/> in debug mode to see Django's installation page. This checkout should show no pending migrations. Stop the server with Ctrl+C and leave the environment with `deactivate`.
+With a working database, start Django locally with `python manage.py runserver 127.0.0.1:8000 --noreload`. Open <http://127.0.0.1:8000/api/health/> to check connectivity. This checkout should show no pending migrations. Stop the server with Ctrl+C and leave the environment with `deactivate`.
 
 ## Read the project
 
@@ -141,11 +141,11 @@ The outer `backend/` is the command directory. The inner `backend/` is a Python 
 | `manage.py` | Selects `backend.settings` and dispatches commands such as `check` and `runserver`. |
 | `backend/__init__.py` | Marks the inner directory as an importable Python package. |
 | `backend/settings.py` | Defines installed apps, middleware, templates, hosts and local settings. |
-| `backend/urls.py` | Maps paths to views. Only Django's generated admin route exists. Using the admin requires database setup. |
+| `backend/urls.py` | Maps Admin, `api/auth/` and `api/` to their respective routes. |
 | `backend/wsgi.py` | Exposes the synchronous application used by the current development server. |
 | `backend/asgi.py` | Exposes the asynchronous application for ASGI servers. WebSocket support is future work. |
-| `core/` | App reserved for shared code. |
-| `users/` | UserProfile model, read-only profile serializer, profile admin and tests. |
+| `core/` | Shared code and the health check. |
+| `users/` | Profile model and admin, authentication APIs, serializers and tests. |
 
 ## Create your own administrator
 
@@ -157,13 +157,13 @@ Use that username to sign in at `/admin/`. The standard command creates only a D
 
 For database-free tests use `python manage.py test users.tests.UserProfileTests`. The private development role cannot create databases and its TCP access is limited to `devlaunch`. Use an isolated test database with an authorized test role. The [Step 4 log](../docs/DEVELOPMENT_PROGRESS.md#step-4-command-log) records the command used on this private checkout, including the check for an existing test database. Only run trusted local code with the private cluster owner.
 
-Review the [coding standards](../docs/CODING_STANDARDS.md) and [future authentication rules](../docs/architecture/API_CONTRACT.md#identity-decisions-before-registration) before implementing account APIs.
+Review the [coding standards](../docs/CODING_STANDARDS.md) and [authentication rules](../docs/architecture/API_CONTRACT.md#identity-decisions-before-registration) before changing account APIs.
 
 ## Follow a request
 
 1. `python manage.py runserver` loads settings, initializes Django's app registry (including `rest_framework`), runs checks and starts the WSGI server.
-2. A browser sends `GET /`. Django builds a request and runs middleware for tasks such as host validation and session handling.
-3. Django looks for a matching path in `backend.urls`. A matching view would normally build the response. With debug enabled and only the generated admin route present, Django shows its installation page at the unmatched root path.
-4. The response passes back through middleware and the server sends HTML with status 200. This verifies startup and routing. This page does not exercise the database, a DevLaunch API or a login flow.
+2. A client sends `POST /api/auth/token/refresh/` with the CSRF cookie, matching header and a refresh token in JSON.
+3. Django matches `api/auth/` in `backend.urls` and `token/refresh/` in `users.urls`. The view checks CSRF. The serializer checks the signed token, its revocation status and the current account.
+4. Simple JWT returns a fresh access token on success. The response has status 200 and `Cache-Control: no-store`. Renewing access leaves the original refresh expiry unchanged.
 
 See the [development log](../docs/DEVELOPMENT_PROGRESS.md) for the dependency choices, initialization commands and test evidence.

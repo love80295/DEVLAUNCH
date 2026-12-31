@@ -1,6 +1,6 @@
 from django.urls import path
 
-from .views import LoginView, LogoutView, RefreshView, RegisterView
+from .views import LoginView, LogoutView, ProfileView, RefreshView, RegisterView
 
 
 urlpatterns = [
@@ -11,4 +11,6 @@ urlpatterns = [
     # Refresh can renew expired access. Logout requires the owner's live access token.
     path('token/refresh/', RefreshView.as_view(), name='token_refresh'),
     path('logout/', LogoutView.as_view(), name='logout'),
+    # GET and PATCH use the account identified by the bearer token.
+    path('profile/', ProfileView.as_view(), name='profile'),
 ]

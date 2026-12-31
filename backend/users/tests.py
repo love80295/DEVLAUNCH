@@ -17,7 +17,7 @@ from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, Ou
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
 from .models import UserProfile
-from .serializers import RegisterSerializer, UserProfileSerializer
+from .serializers import ProfileSerializer, RegisterSerializer, UserProfileSerializer
 
 
 # These tests use unsaved Python objects and never connect to PostgreSQL.
@@ -793,3 +793,228 @@ class RefreshAndLogoutAPITests(APITestCase):
                     )
                     self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
         self.assertFalse(BlacklistedToken.objects.exists())
+
+
+class ProfileAPITests(APITestCase):
+    url = '/api/auth/profile/'
+
+    def setUp(self):
+        self.addCleanup(cache.delete, 'throttle_login_127.0.0.1')
+        self.client = APIClient(enforce_csrf_checks=True)
+        self.password = 'Only for this profile test 76!'
+        self.user = User.objects.create_user(
+            username='alex@example.com',
+            email='alex@example.com',
+            first_name='Alex',
+            last_name='Rivera',
+            password=self.password,
+        )
+        self.profile = UserProfile.objects.create(user=self.user, is_email_verified=True)
+
+        # Log in through the API so the tests use a real JWT and rotated CSRF cookie.
+        start = self.client.options('/api/auth/login/')
+        login = self.client.post(
+            '/api/auth/login/',
+            {'email': self.user.email, 'password': self.password},
+            format='json',
+            HTTP_X_CSRFTOKEN=start['X-CSRFToken'],
+        )
+        self.assertEqual(login.status_code, status.HTTP_200_OK)
+        self.csrf = login['X-CSRFToken']
+        self.access = login.json()['access']
+        self.refresh = login.json()['refresh']
+        self.client.credentials(
+            HTTP_AUTHORIZATION='Bearer ' + self.access,
+            HTTP_X_CSRFTOKEN=self.csrf,
+        )
+
+    def test_get_returns_only_the_account_and_nested_profile_fields(self):
+        # A read needs only the bearer token.
+        self.client.credentials(HTTP_AUTHORIZATION='Bearer ' + self.access)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.json(), {
+            'id': self.user.pk,
+            'first_name': 'Alex',
+            'last_name': 'Rivera',
+            'email': self.user.email,
+            'profile': {
+                'id': str(self.profile.pk),
+                'user': self.user.pk,
+                'role': 'learner',
+                'plan_tier': 'free_beta',
+                'is_email_verified': True,
+                'created_at': self.profile.created_at.isoformat().replace('+00:00', 'Z'),
+                'updated_at': self.profile.updated_at.isoformat().replace('+00:00', 'Z'),
+            },
+        })
+
+    def test_patch_updates_both_names_and_returns_the_profile(self):
+        data = {'first_name': 'Sam', 'last_name': 'Patel'}
+        response = self.client.patch(self.url, data, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.first_name, 'Sam')
+        self.assertEqual(self.user.last_name, 'Patel')
+        self.assertEqual(response.json(), self.client.get(self.url).json())
+        self.assertEqual(response.json()['profile']['id'], str(self.profile.pk))
+
+    def test_patch_one_name_leaves_the_other_unchanged(self):
+        response = self.client.patch(self.url, {'last_name': '  Chen  '}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.first_name, 'Alex')
+        self.assertEqual(self.user.last_name, 'Chen')
+
+    def test_invalid_name_prevents_the_entire_update(self):
+        data = {'first_name': 'Sam', 'last_name': 'x' * 151}
+        response = self.client.patch(self.url, data, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.json(), {
+            'last_name': ['Ensure this field has no more than 150 characters.'],
+        })
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.first_name, 'Alex')
+        self.assertEqual(self.user.last_name, 'Rivera')
+
+    def test_read_only_and_privileged_input_is_ignored(self):
+        data = {
+            'first_name': 'Sam',
+            'id': self.user.pk + 1,
+            'email': 'changed@example.com',
+            'username': 'changed@example.com',
+            'password': 'Unwanted password change',
+            'is_staff': True,
+            'is_superuser': True,
+            'is_active': False,
+            'groups': [1],
+            'user_permissions': [1],
+            'role': 'admin',
+            'plan_tier': 'pro',
+            'is_email_verified': False,
+            'profile': {'role': 'admin', 'plan_tier': 'pro', 'is_email_verified': False},
+        }
+        expected = self.client.get(self.url).json()
+        expected['first_name'] = 'Sam'
+        response = self.client.patch(self.url, data, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.json(), expected)
+        # Read from PostgreSQL too. Hidden credentials and permissions must stay intact.
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.username, 'alex@example.com')
+        self.assertEqual(self.user.email, self.user.username)
+        self.assertTrue(self.user.check_password(self.password))
+        self.assertTrue(self.user.is_active)
+        self.assertFalse(self.user.is_staff)
+        self.assertFalse(self.user.is_superuser)
+        self.assertFalse(self.user.groups.exists())
+        self.assertFalse(self.user.user_permissions.exists())
+        self.assertEqual(self.client.get(self.url).json(), expected)
+
+    def test_read_only_input_alone_does_not_write_to_the_database(self):
+        serializer = ProfileSerializer(
+            self.user, data={'email': 'changed@example.com', 'profile': {'role': 'admin'}},
+            partial=True,
+        )
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertEqual(serializer.validated_data, {})
+        # Django skips the save when update_fields is empty.
+        with self.assertNumQueries(0):
+            serializer.save()
+
+    def test_patch_does_not_restore_stale_account_fields(self):
+        # Simulate another update after the request loaded the account.
+        serializer = ProfileSerializer(self.user, data={'first_name': 'Sam'}, partial=True)
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        User.objects.filter(pk=self.user.pk).update(last_name='Chen', is_active=False)
+        serializer.save()
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.first_name, 'Sam')
+        self.assertEqual(self.user.last_name, 'Chen')
+        self.assertFalse(self.user.is_active)
+
+    def test_another_users_id_cannot_select_their_profile(self):
+        other = User.objects.create_user(
+            username='jo@example.com', email='jo@example.com', first_name='Jo'
+        )
+        other_profile = UserProfile.objects.create(user=other, is_email_verified=True)
+        url = f'{self.url}?id={other.pk}&user_id={other.pk}'
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.json()['id'], self.user.pk)
+        self.assertEqual(response.json()['profile']['id'], str(self.profile.pk))
+
+        data = {
+            'id': other.pk,
+            'user_id': other.pk,
+            'profile': {'id': str(other_profile.pk), 'user': other.pk},
+            'first_name': 'Sam',
+        }
+        response = self.client.patch(url, data, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.user.refresh_from_db()
+        other.refresh_from_db()
+        self.assertEqual(self.user.first_name, 'Sam')
+        self.assertEqual(other.first_name, 'Jo')
+        by_id = self.client.get(f'{self.url}{other.pk}/')
+        self.assertEqual(by_id.status_code, status.HTTP_404_NOT_FOUND)
+
+    def assert_profile_access_denied(self, expected_status):
+        # A rejected account must get neither a profile response nor a saved edit.
+        read = self.client.get(self.url)
+        write = self.client.patch(self.url, {'first_name': 'Sam'}, format='json')
+        for response in (read, write):
+            self.assertEqual(response.status_code, expected_status)
+            self.assertNotIn('profile', response.json())
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.first_name, 'Alex')
+
+    def test_both_methods_require_authentication(self):
+        self.client.credentials(HTTP_X_CSRFTOKEN=self.csrf)
+        self.assert_profile_access_denied(status.HTTP_401_UNAUTHORIZED)
+
+    def test_invalid_expired_and_refresh_tokens_cannot_authenticate(self):
+        expired = AccessToken(self.access)
+        expired.set_exp(lifetime=timedelta(seconds=-1))
+        for token in ('invalid', str(expired), self.refresh):
+            self.client.credentials(HTTP_AUTHORIZATION='Bearer ' + token, HTTP_X_CSRFTOKEN=self.csrf)
+            self.assert_profile_access_denied(status.HTTP_401_UNAUTHORIZED)
+
+    def test_missing_profile_is_rejected_without_creating_a_replacement(self):
+        self.profile.delete()
+        self.assert_profile_access_denied(status.HTTP_401_UNAUTHORIZED)
+        self.assertFalse(UserProfile.objects.filter(user=self.user).exists())
+
+    def test_verification_removed_after_login(self):
+        self.profile.is_email_verified = False
+        self.profile.save()
+        self.assert_profile_access_denied(status.HTTP_403_FORBIDDEN)
+
+    def test_inactive_account_is_denied_after_login(self):
+        self.user.is_active = False
+        self.user.save()
+        self.assert_profile_access_denied(status.HTTP_401_UNAUTHORIZED)
+
+    def test_inconsistent_account_addresses_are_rejected(self):
+        self.user.email = 'changed@example.com'
+        self.user.save()
+        self.assert_profile_access_denied(status.HTTP_401_UNAUTHORIZED)
+
+    def test_patch_requires_csrf_even_with_valid_access(self):
+        self.client.credentials(HTTP_AUTHORIZATION='Bearer ' + self.access)
+        response = self.client.patch(self.url, {'first_name': 'Sam'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.first_name, 'Alex')
+
+    def test_allowed_methods_and_metadata(self):
+        head = self.client.head(self.url)
+        self.assertEqual(head.status_code, status.HTTP_200_OK)
+        self.assertEqual(head.content, b'')
+        options = self.client.options(self.url)
+        self.assertEqual(options.status_code, status.HTTP_200_OK)
+        self.assertEqual(set(options['Allow'].split(', ')), {'GET', 'PATCH', 'HEAD', 'OPTIONS'})
+        for method in ('PUT', 'POST', 'DELETE'):
+            with self.subTest(method=method):
+                response = self.client.generic(method, self.url)
+                self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)

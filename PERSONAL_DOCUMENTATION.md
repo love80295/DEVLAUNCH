@@ -16,6 +16,7 @@ DevLaunch is a coding practice platform for learning Django and React through ha
   2. [Registration API](#step-2--registration-api)
   3. [Login API and Simple JWT](#step-3--login-api-and-simple-jwt)
   4. [Token refresh and logout API](#step-4--token-refresh-and-logout-api) · [Postman walkthrough](#step-4-postman)
+  5. [User Profile API](#step-5--user-profile-api) · [Postman walkthrough](#step-5-postman)
 
 ## Technology stack
 
@@ -23,7 +24,7 @@ DevLaunch is a coding practice platform for learning Django and React through ha
 |---|---|
 | Python 3.13.1 and `.venv` | Run the backend with a project-specific set of packages. |
 | Django 5.2.20 | Route requests, interact with the database and manage accounts and Admin. |
-| Django REST Framework (DRF) 3.18.3 | Validate input, select permissions, serialize data and return API responses. |
+| Django REST Framework (DRF) 3.18.3 | Check permissions, validate input, nest profile data and handle retrieval and partial updates. |
 | Simple JWT 5.5.1 and PyJWT 2.15.1 | Issue a signed pair at login, authenticate access, renew access and revoke refresh tokens in PostgreSQL. |
 | PostgreSQL 16 and Psycopg 3.3.11 | Store records and let Django send SQL to the database. |
 | python-dotenv 1.2.5 | Read local configuration from a private file. |
@@ -47,7 +48,7 @@ DEVLAUNCH/
 │   ├── .env.example              Setting names for a new checkout
 │   ├── backend/                  settings.py, urls.py, asgi.py and wsgi.py
 │   ├── core/                     Shared functionality and health API
-│   └── users/                    Registration, login, refresh, logout, profile model, admin and tests
+│   └── users/                    Registration, login, refresh, logout, profile API, model, admin and tests
 └── docs/
     ├── CODING_STANDARDS.md       Code and lesson conventions
     ├── DEVELOPMENT_PROGRESS.md   Historical commands, decisions and results
@@ -56,7 +57,7 @@ DEVLAUNCH/
 
 ## How to use the evidence
 
-In the foundation lessons, **Current** describes code inspected or checks repeated during Module 2 Step 1. **Historical** refers to the [development log](docs/DEVELOPMENT_PROGRESS.md) or an owner report. Each new lesson records its own test run. See [Module 2 Step 4](#step-4--token-refresh-and-logout-api) for the latest authentication checks and schema counts. The [API contract](docs/architecture/API_CONTRACT.md) and [database design](docs/architecture/DATABASE_DESIGN.md) also include future work.
+In the foundation lessons, **Current** describes code inspected or checks repeated during Module 2 Step 1. **Historical** refers to the [development log](docs/DEVELOPMENT_PROGRESS.md) or an owner report. Each new lesson records its own test run. See [Module 2 Step 5](#step-5--user-profile-api) for the latest API checks and [Step 4](#step-4--token-refresh-and-logout-api) for the blacklist schema. The [API contract](docs/architecture/API_CONTRACT.md) and [database design](docs/architecture/DATABASE_DESIGN.md) also include future work.
 
 Commands below use the outer `backend/` directory. For interactive work, start at the repository root and run `cd backend`, then `source .venv/bin/activate`. With that environment active, `python` uses the same interpreter as `.venv/bin/python`. Historical setup commands describe how the project was built. Avoid repeating initialization in this checkout.
 
@@ -998,7 +999,7 @@ The project documents did not specify JWT lifetimes. These are the proposed back
 | [requirements.txt](backend/requirements.txt) | Pin `djangorestframework-simplejwt==5.5.1` and its dependency `PyJWT==2.15.1`. |
 | [backend/settings.py](backend/backend/settings.py#L116) | Enable JWT authentication for DRF, set token lifetimes and configure the login rate. |
 | [users/serializers.py](backend/users/serializers.py#L134) | Map email to username, guard issuance and add the account summary. |
-| [users/views.py](backend/users/views.py#L41) | Apply the login rate limit, CSRF checks and token response handling. |
+| [users/views.py](backend/users/views.py#L48) | Apply the login rate limit, CSRF checks and token response handling. |
 | [users/urls.py](backend/users/urls.py) | Register the new login path alongside registration. |
 | [users/tests.py](backend/users/tests.py#L448) | Add 13 API tests covering the full login flow and token checks. |
 | [Personal guide](PERSONAL_DOCUMENTATION.md) and [progress log](docs/DEVELOPMENT_PROGRESS.md) | Record implementation, configuration choices, verification and remaining decisions. |
@@ -1188,7 +1189,7 @@ flowchart TD
     Pair --> Result["Rotate CSRF and return 200 with tokens and user"]
 ```
 
-For a later protected request, DRF reads the Authorization header and verifies the access token before permissions run. The built-in authenticator checks the active User. A future permission check must also enforce current verification, role and resource ownership as appropriate.
+For a protected request, DRF reads the Authorization header and verifies the access token before permissions run. The built-in authenticator checks the active User. The [profile API](#step-5--user-profile-api) also checks current verification and uses the authenticated account as the owner.
 
 #### 7. Database Impact
 
@@ -1285,7 +1286,7 @@ Expect 403 with `{"detail":"Email verification is required."}`. No token should 
 | Missing password | `{"email":"alex+login@example.com"}` | 400 `{"password":["This field is required."]}` |
 | Both missing | `{}` | 400 `{"email":["This field is required."],"password":["This field is required."]}` |
 
-**F. Use the access token later.** For a future protected API choose **Authorization → Bearer Token** and enter only the access value. Postman sends `Authorization: Bearer <access-token>`. Keep the refresh token out of this header. No protected resource or refresh route was added in Step 3. Registration, login and health deliberately ignore bearer tokens.
+**F. Use the access token.** For the [profile API](#step-5-postman) choose **Authorization → Bearer Token** and enter only the access value. Postman sends `Authorization: Bearer <access-token>`. Keep the refresh token out of this header. Registration, login and health deliberately ignore bearer tokens.
 
 #### 10. Commands Executed
 
@@ -1369,7 +1370,7 @@ All changes are in existing files. The migrations and token models already ship 
 |---|---|
 | [backend/backend/settings.py](backend/backend/settings.py#L49) | Enable the blacklist app. Keep the existing lifetimes and rotation settings. |
 | [backend/users/serializers.py](backend/users/serializers.py#L182) | Recheck the account and compare the refresh owner with the authenticated user before logout. |
-| [backend/users/views.py](backend/users/views.py#L81) | Apply CSRF, prevent caching of renewed access, require authentication at logout and return 204. |
+| [backend/users/views.py](backend/users/views.py#L88) | Apply CSRF, prevent caching of renewed access, require authentication at logout and return 204. |
 | [backend/users/urls.py](backend/users/urls.py) | Add two POST routes to the existing account prefix. |
 | [backend/users/tests.py](backend/users/tests.py#L611) | Exercise both routes, current account state, ownership and database effects in 18 tests. |
 | [README.md](README.md) and [backend/README.md](backend/README.md) | Point to the working flow and explain the database prerequisite for login. |
@@ -1524,7 +1525,7 @@ class LogoutView(TokenBlacklistView):
 - `JWTAuthentication` sets `request.user` for logout. `IsAuthenticated` rejects an anonymous request. Django's `csrf_protect` runs on the POST method, so a request without bearer authentication can fail before CSRF is checked.
 - Both parent POST methods build the serializer and run `is_valid(raise_exception=True)`. Simple JWT converts a `TokenError` into a 401 with code `token_not_valid`. Only successful logout reaches the empty `Response`. The token views have no separate `serializer.save()` call.
 
-##### Complete account routes
+##### Complete account routes at Step 4
 
 [Project routing](backend/backend/urls.py) already includes `users.urls` under `api/auth/`. Each `path()` matches the remaining segment. `as_view()` supplies the callable that dispatches the request to the class.
 
@@ -1811,4 +1812,375 @@ def test_blacklisted_token_cannot_refresh_or_log_out_again(self):
 
 #### 14. Current Status and Next Step
 
-Module 2 Step 4 is complete for local backend testing. The owner approved both rotation options staying off and the twelve bundled migrations with temporary schema CREATE. There are no pending database migrations. The next implementation step requires explicit owner approval. The User Profile API is a possible next scope. Email verification, password reset, frontend work and rollout decisions remain separate. No commit or push was made.
+Module 2 Step 4 completed refresh and logout for local backend testing. The owner approved both rotation options staying off and the twelve bundled migrations with temporary schema CREATE. Step 5 uses bearer access for the current user's profile. Email verification, password reset, frontend work and rollout decisions remain separate. No commit or push was made in Step 4.
+
+### Step 5 — User Profile API
+
+#### 1. Objective
+
+Use `GET /api/auth/profile/` to read your own account and DevLaunch profile. Use `PATCH /api/auth/profile/` to change your first name, last name or both. You never need to look up or submit your user ID.
+
+#### 2. Why Is This Required?
+
+Suppose Alex signs in, then changes their last name to Chen. The client needs a way to save that change and see it after reloading. An old login response still shows the information from sign-in. GET returns the account's current data without asking for the password again.
+
+Django keeps the names on `User`. DevLaunch keeps the role, plan and verification flag on `UserProfile`. One response can show both records while keeping the editable fields limited to the two names.
+
+#### 3. Prerequisite Concepts
+
+| Concept | How it works here |
+|---|---|
+| Authentication | Simple JWT checks the bearer access token and loads the active Django account. DRF exposes that account as `request.user`. |
+| Permission | `IsAuthenticated` requires an authenticated caller. DevLaunch also checks that the account still has a verified profile. |
+| Ownership | The view selects `request.user` as the only object it can retrieve or edit. |
+| Nested serializer | One serializer displays a related record inside another serializer's response. Here the `profile` key holds a single object. |
+| Read-only field | The field can appear in a response. DRF ignores it when building the dictionary of validated input. |
+| Partial update | PATCH accepts just the fields being changed. Omitted names keep their stored values. |
+
+#### 4. Files Created or Modified
+
+Seven existing files changed in Step 5.
+
+| File | Responsibility |
+|---|---|
+| [users/serializers.py](backend/users/serializers.py#L219) | Add `ProfileSerializer` for Django User. Reuse the unchanged `UserProfileSerializer` for the nested object. |
+| [users/views.py](backend/users/views.py#L116) | Add `ProfileView` with bearer authentication, account checks and CSRF protection for PATCH. |
+| [users/urls.py](backend/users/urls.py) | Map `profile/` alongside the four existing account routes. |
+| [users/tests.py](backend/users/tests.py#L798) | Add 16 profile tests using isolated PostgreSQL. |
+| [API contract](docs/architecture/API_CONTRACT.md#local-authentication-in-module-2) | Record the local route separately from the future versioned profile and current-user designs. |
+| [Personal guide](PERSONAL_DOCUMENTATION.md) and [development progress](docs/DEVELOPMENT_PROGRESS.md) | Update the contents, earlier references, walkthrough and fresh test evidence. |
+
+#### 5. Implementation Explanation
+
+##### Two serializers with different jobs
+
+`ProfileSerializer` describes the outer User. The existing [UserProfileSerializer](backend/users/serializers.py#L19) describes the DevLaunch record inside it. These are the relevant imports and the complete new class from `users/serializers.py`.
+
+```python
+from django.contrib.auth.models import User
+from rest_framework import serializers
+
+
+class ProfileSerializer(serializers.ModelSerializer):
+    # Follow user.profile to show DevLaunch details without accepting nested edits.
+    profile = UserProfileSerializer(read_only=True)
+
+    class Meta:
+        model = User
+        # DRF uses Django's name fields and their 150-character limits.
+        # Passwords and administrative permissions are never part of this API.
+        fields = ['id', 'first_name', 'last_name', 'email', 'profile']
+        read_only_fields = ['id', 'email']
+
+    def update(self, instance, validated_data):
+        if 'first_name' in validated_data:
+            instance.first_name = validated_data['first_name']
+        if 'last_name' in validated_data:
+            instance.last_name = validated_data['last_name']
+
+        # Save only the submitted names. A full User save could overwrite a
+        # password or permission change made since authentication loaded the user.
+        instance.save(update_fields=validated_data.keys())
+        return instance
+```
+
+- `model = User` tells DRF where to find the account fields. `fields` lists everything the outer response can expose. The password, username, groups and staff flags are absent.
+- `profile = UserProfileSerializer(read_only=True)` follows `user.profile`. That field is explicitly declared, so the read-only setting goes directly on it. A one-to-one relationship gives us one nested object. No `many=True` is needed.
+- `read_only_fields` protects the generated ID and email fields. Changing an email would affect both the login identity and verification, which requires a separate flow.
+- DRF generates the name fields using Django's existing rules. Both are optional and accept a blank string. Ordinary surrounding whitespace is trimmed. A name longer than 150 characters fails validation. If either name fails, neither change is saved.
+
+**Why override just the serializer's `update()`?** DRF's default model update calls `instance.save()` on the loaded User. That can write an older value over a change made after authentication. For example, an administrator could deactivate the account while a name edit is in progress. Django's [`update_fields` option](https://docs.djangoproject.com/en/5.2/ref/models/instances/#specifying-which-fields-to-save) limits the SQL write to the submitted names and preserves the other change.
+
+For `{"last_name":"  Chen  ","email":"other@example.com","profile":{"role":"admin"}}`, the serializer produces `{"last_name":"Chen"}` in `validated_data`. Its `keys()` contains just `last_name`. If only protected fields are supplied, the dictionary is empty and Django skips the write. The API still returns the current representation with 200.
+
+##### The current account and the view
+
+The existing [Step 4 account check](backend/users/serializers.py#L182) already covers a missing profile, inconsistent identity, inactivity and lost verification.
+
+```python
+def validate_token_account(user):
+    # The account or its verification may have changed since login.
+    if not user.is_active or user.username != user.email or not hasattr(user, 'profile'):
+        raise AuthenticationFailed('No active account found for the given token.')
+    if not user.profile.is_email_verified:
+        raise PermissionDenied('Email verification is required.')
+```
+
+The view calls this check when selecting the account. All input field validation stays in the serializer. These are the relevant imports and complete view from `users/views.py`.
+
+```python
+from django.utils.decorators import method_decorator
+from django.views.decorators.csrf import csrf_protect
+from rest_framework.generics import RetrieveUpdateAPIView
+from rest_framework.permissions import IsAuthenticated
+
+from .serializers import ProfileSerializer, validate_token_account
+
+
+# Require the login CSRF cookie and header on the inherited PATCH method.
+@method_decorator(csrf_protect, name='patch')
+class ProfileView(RetrieveUpdateAPIView):
+    serializer_class = ProfileSerializer
+    # The project's JWTAuthentication loads request.user from the access token.
+    permission_classes = [IsAuthenticated]
+    # The generic view also supports PUT. Only partial edits are allowed here.
+    http_method_names = ['get', 'patch', 'head', 'options']
+
+    def get_object(self):
+        # Recheck the account and verified profile in case either changed since login.
+        # Always use the authenticated account, even if a client sends another ID.
+        validate_token_account(self.request.user)
+        return self.request.user
+```
+
+1. [`RetrieveUpdateAPIView`](https://www.django-rest-framework.org/api-guide/generic-views/#retrieveupdateapiview) provides retrieval and update methods. `http_method_names` removes full replacement through PUT while keeping HEAD and OPTIONS. There is no custom GET or PATCH handler.
+2. The view inherits [the default JWT authenticator](backend/backend/settings.py#L116). `IsAuthenticated` uses the result of authentication. Simple JWT checks the signature, type and expiration, reads the signed `user_id` and loads the active User. DRF sets `request.user` before permissions run.
+3. Normally `get_object()` would look up a record using a URL parameter. This endpoint has no such parameter. Returning `self.request.user` makes the caller the only possible target, even if the client adds a different ID in the query or JSON.
+4. The account check runs for GET and PATCH because both use `get_object()`. A missing DevLaunch profile returns 401. The API does not create a replacement or return a partial account. An unverified profile returns 403.
+5. `method_decorator` applies Django's [CSRF protection](https://docs.djangoproject.com/en/5.2/ref/csrf/) to the inherited PATCH method. The client uses the cookie and matching masked header from login. GET only needs bearer access.
+
+##### Routing
+
+The [project URL configuration](backend/backend/urls.py) already includes `users.urls` at `api/auth/`. The following file includes all five account routes.
+
+```python
+from django.urls import path
+
+from .views import LoginView, LogoutView, ProfileView, RefreshView, RegisterView
+
+
+urlpatterns = [
+    # as_view() gives Django a callable that handles each registration request.
+    path('register/', RegisterView.as_view(), name='register'),
+    # The project includes these account routes under /api/auth/.
+    path('login/', LoginView.as_view(), name='login'),
+    # Refresh can renew expired access. Logout requires the owner's live access token.
+    path('token/refresh/', RefreshView.as_view(), name='token_refresh'),
+    path('logout/', LogoutView.as_view(), name='logout'),
+    # GET and PATCH use the account identified by the bearer token.
+    path('profile/', ProfileView.as_view(), name='profile'),
+]
+```
+
+#### 6. Internal Working
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant V as ProfileView
+    participant S as ProfileSerializer
+    participant D as PostgreSQL
+    C->>V: GET or PATCH with bearer access
+    V->>D: JWTAuthentication loads the active User
+    V->>V: Check IsAuthenticated and CSRF for PATCH
+    V->>D: Read the current user's linked profile
+    V->>V: Check account identity and verification
+    alt GET
+        V->>S: Serialize request.user and profile
+    else PATCH
+        V->>S: Validate supplied fields with partial=True
+        S->>D: Save only validated name columns if supplied
+        V->>S: Serialize the updated account and profile
+    end
+    S-->>V: Public account fields and nested profile
+    V-->>C: 200 JSON
+```
+
+The diagram shows successful requests. An invalid bearer stops the request before object selection. A failed CSRF check stops PATCH before the serializer handles the body. DRF's inherited `partial_update()` sets `partial=True` and calls the update flow. `is_valid(raise_exception=True)` stops bad input with 400. After successful validation, `perform_update()` calls `serializer.save()`, which calls our `update()` because the serializer received an existing instance.
+
+#### 7. Database Impact
+
+No new tables, columns, relationships or migrations were needed.
+
+- `auth_user` stores names and the unique integer account ID. A PATCH containing just `last_name` updates only that column.
+- `users_userprofile` has its own UUID. Its required unique integer `user_id` points to `auth_user.id`. Every DevLaunch profile belongs to one user. A user may have zero or one profile, which makes `OneToOneField` appropriate.
+- `related_name='profile'` gives the reverse lookup `user.profile`. With `on_delete=models.CASCADE`, deleting a User through Django removes its profile. Deleting a profile leaves the User. A name edit leaves the profile's `updated_at` unchanged.
+
+This read-only shell example shows both directions for a disposable learner. If the sample account has no profile, there is nothing to print.
+
+```python
+from users.models import UserProfile
+
+profile = UserProfile.objects.filter(user__email='alex+step5@example.com').first()
+if profile is not None:
+    user = profile.user
+    print(user.profile.role)
+    print(profile.user_id == user.pk)
+```
+
+#### 8. API Details
+
+**Local URL** · `http://127.0.0.1:8000/api/auth/profile/`
+
+| Method | Request | Success |
+|---|---|---|
+| GET | Bearer access token, no body. | 200 with the current account and nested profile. |
+| PATCH | Bearer access token, CSRF cookie, `X-CSRFToken` and JSON containing the names to change. | 200 with the complete updated representation. |
+| HEAD | Authenticated, no body. | 200 with headers and an empty response body. |
+| OPTIONS | Authenticated, no body. | 200 with DRF metadata and `Allow: GET, PATCH, HEAD, OPTIONS`. |
+
+All four methods use `ProfileView` and `IsAuthenticated`. GET and PATCH use `ProfileSerializer` with nested `UserProfileSerializer`. The planned [versioned profile](docs/architecture/API_CONTRACT.md#3-user-profile-endpoints-apiv1profile) includes future fields such as bio, display name, track and XP. The current route uses the existing database fields only. No separate `/api/v1/profile` or `/api/v1/auth/me` route was added.
+
+**Example GET response** · IDs and timestamps vary. The outer `id` and the nested `user` refer to the same account. The nested `id` belongs to its DevLaunch profile.
+
+```json
+{
+  "id": 7,
+  "first_name": "Alex",
+  "last_name": "Rivera",
+  "email": "alex+step5@example.com",
+  "profile": {
+    "id": "5ef7451d-35fa-47c1-9be4-bf188c2e3590",
+    "user": 7,
+    "role": "learner",
+    "plan_tier": "free_beta",
+    "is_email_verified": true,
+    "created_at": "2026-12-31T10:15:00Z",
+    "updated_at": "2026-12-31T10:16:00Z"
+  }
+}
+```
+
+**Example PATCH body**
+
+```json
+{"first_name":"Sam","last_name":"Chen"}
+```
+
+The 200 response has the same shape as GET. In this example the two names become `Sam` and `Chen`. The email, IDs, role, plan, verification flag and profile timestamps stay the same.
+
+| Condition | Status and body |
+|---|---|
+| Last name longer than 150 characters | 400 `{"last_name":["Ensure this field has no more than 150 characters."]}` |
+| Missing bearer | 401 `{"detail":"Authentication credentials were not provided."}` |
+| Invalid, expired or wrong-type bearer | 401 with `code` set to `token_not_valid`. See the example below. |
+| Inactive account | 401 `{"detail":"User is inactive","code":"user_inactive"}` |
+| Missing profile or mismatched username and email | 401 `{"detail":"No active account found for the given token."}` |
+| Verification removed | 403 `{"detail":"Email verification is required."}` |
+| Missing or incorrect CSRF on an authenticated PATCH | 403 from Django. The body can be HTML. |
+| PUT from an authenticated user | 405 `{"detail":"Method \"PUT\" not allowed."}`. POST and DELETE are also disallowed. |
+
+A malformed bearer gave this response in the separate HTTP check. For an expired access token the inner message says `Token is expired`. A refresh token in the bearer header has the wrong type.
+
+```json
+{
+  "detail": "Given token not valid for any token type",
+  "code": "token_not_valid",
+  "messages": [
+    {"token_class": "AccessToken", "token_type": "access", "message": "Token is invalid"}
+  ]
+}
+```
+
+<a id="step-5-postman"></a>
+
+#### 9. Postman Testing
+
+Use a disposable local account. Manual PATCH requests change the database used by the running server. The automated tests use a separate database.
+
+**A. Start the backend and sign in**
+
+1. With [local PostgreSQL running](backend/README.md#run-this-checkout), run `cd backend` from the repository root and then `.venv/bin/python manage.py runserver 127.0.0.1:8000 --noreload`.
+2. Use a verified test account. If needed, follow [Step 4's disposable registration and verification setup](#step-4-postman) using `Alex+Step5@Example.com`. Registration alone creates an unverified profile.
+3. Keep Postman's cookie jar enabled. Send `OPTIONS http://127.0.0.1:8000/api/auth/login/` with **No Auth**, `Accept: application/json` and no body. Expect 200. Keep the cookie and copy the response's `X-CSRFToken` privately.
+4. Send `POST http://127.0.0.1:8000/api/auth/login/` with **No Auth**, `Accept: application/json`, `Content-Type: application/json` and `X-CSRFToken` from OPTIONS. Use **Body → raw → JSON** and your private test password.
+
+```json
+{"email":"alex+step5@example.com","password":"{{test_password}}"}
+```
+
+Expect 200 with `user`, `access` and `refresh`. Keep the access value as `{{access}}`. **Use the new `X-CSRFToken` from the login response as `{{csrf}}`.** Successful login changed the cookie. Keep these values private and out of shared collections.
+
+**B. Read the profile**
+
+Send `GET http://127.0.0.1:8000/api/auth/profile/`. Set **Authorization → Bearer Token** to `{{access}}`, add `Accept: application/json` and choose **Body → none**. Expect the 200 shape shown above. Check that the email is yours, that `profile.user` matches `id` and that no password or Django permission fields appear.
+
+**C. Update one name**
+
+Send `PATCH http://127.0.0.1:8000/api/auth/profile/`. Keep the bearer token and cookie jar. These are the headers sent on the request.
+
+```text
+Authorization: Bearer {{access}}
+Accept: application/json
+Content-Type: application/json
+X-CSRFToken: {{csrf}}
+Cookie: csrftoken=<cookie managed by Postman>
+```
+
+Choose **Body → raw → JSON**.
+
+```json
+{"last_name":"Chen"}
+```
+
+Expect 200 with `last_name` set to `Chen` and the original first name. Repeat GET to confirm persistence. To update both names, send the two-field PATCH from section 8.
+
+**D. Try the protections**
+
+| Change to the request | Expected result |
+|---|---|
+| PATCH `{"email":"changed@example.com","profile":{"role":"admin"}}` with valid headers | 200 with the existing email and role. The request has no writable fields. |
+| Add `?user_id=999` to GET | 200 for the authenticated account. Adding `999/` as an extra path segment gives 404. |
+| Remove Authorization or paste the refresh token as bearer | 401. Restore the access token before the next check. |
+| Remove `X-CSRFToken` on PATCH while keeping valid bearer access | 403 and no change. |
+| Send authenticated HEAD and OPTIONS to the profile URL | HEAD returns no body. OPTIONS lists the four allowed methods. |
+| Change PATCH to PUT | 405. |
+
+**Troubleshooting.** A 401 can mean missing or expired access. Renew it using [Step 4](#step-4-postman) if the refresh token is valid. A 401 about the account can also indicate a missing profile or inconsistent addresses. A JSON 403 mentioning verification means the profile is unverified. For an HTML 403, use the current cookie and header, keep the host consistent and repeat OPTIONS on login if needed. Profile OPTIONS returns metadata and does not bootstrap CSRF. Stop the local server with Ctrl+C after the exercise.
+
+#### 10. Commands Executed
+
+The following commands ran from the outer `backend/` directory. Database tests and the HTTP exercise used the [guarded private PostgreSQL test setup](docs/DEVELOPMENT_PROGRESS.md#step-4-command-log) with test-only connection overrides.
+
+| Command | Purpose |
+|---|---|
+| `pg_ctl -D "$PWD/.postgresql" status` and read-only `psql` queries | Check the private instance, migration count and availability of the temporary database name. |
+| `.venv/bin/python manage.py check` and `.venv/bin/python manage.py check --database default` | Check configuration and database-specific rules. |
+| `.venv/bin/python manage.py migrate --check` | Confirm no pending migrations without applying any. |
+| `.venv/bin/python manage.py shell -c` | Inspect the resolved route, authentication and permission classes and serializer fields. |
+| `.venv/bin/python manage.py test users.tests.ProfileAPITests --verbosity 2` | Exercise profile and serializer behavior in isolation. |
+| `.venv/bin/python manage.py test core users --verbosity 2` | Rerun the profile tests and all previous checks together. |
+| `.venv/bin/python manage.py shell` | Run a separate cookie-aware HTTP client and temporary server against an isolated database. |
+| `git diff --check` and `git status --short --branch` | Check whitespace and review the changed files. |
+
+#### 11. Testing Results
+
+**Fresh checks on 31 December 2026.** Both Django checks reported zero issues. The migration check passed. The focused run first passed 15 tests. Adding an explicit zero-query test for read-only input brought the final focused run to **16 of 16 in 1.022 seconds**.
+
+| Evidence | Actual result |
+|---|---|
+| Profile responses and writes | Verified exact nested output, updates to both names, a single trimmed name, preservation of omitted fields and no partial write on invalid input. |
+| Ownership and security | Verified that another ID in a URL, query string or body cannot select another user. Read-only and privileged input had no effect. A simulated intervening last-name change and deactivation survived the name save. |
+| Authentication and account checks | Missing, invalid, expired and refresh credentials were rejected. Missing profiles were never recreated. Inactive, mismatched and unverified accounts were blocked. PATCH required CSRF. Authenticated HEAD and OPTIONS worked. PUT, POST and DELETE returned 405. |
+| Complete suite | **85 of 85 passed in 3.456 seconds.** The 69 previously recorded tests ran again alongside the 16 new tests. Registration, login, refresh, logout, account, profile and health checks passed. |
+| Separate loopback HTTP exercise | Login 200 after test-only verification, profile GET 200, HEAD and OPTIONS 200, missing CSRF 403, invalid name 400, protected-only and mixed PATCH 200, follow-up GET 200 and PUT 405. Missing or malformed bearer returned 401. Removing verification returned 403 and removing the profile returned 401. |
+| Token lifecycle over HTTP | Renewed access worked. Logout returned 204. The unexpired access token still retrieved the profile with 200. Reusing the revoked refresh token returned 401. |
+
+Django removed the disposable databases and the HTTP server stopped. Manual Postman and browser Admin testing were not performed. The earlier Step 4 timings remain historical.
+
+#### 12. Security Considerations
+
+- Choose the owner from the authenticated request. A role or ID supplied by the client cannot grant access to somebody else's account.
+- Use the existing account check before returning or updating personal data. A token can outlive a change in account status.
+- Keep password changes, verification, email changes, billing and administrative permissions outside the two writable fields. Read-only input may be ignored with a 200 response. Verify the resulting state.
+- Keep bearer tokens and CSRF values private. Use HTTPS outside local testing. As shown by the logout check, an issued access token can still work until its own expiry. Discard both tokens when signing out.
+
+#### 13. Interview Revision Notes
+
+**Why use `RetrieveUpdateAPIView`?** The client needs to read and partially edit a single existing account. The generic view already provides those operations.
+
+**Why override `get_object()`?** The current account comes from authentication. The URL needs no lookup parameter, and a submitted ID cannot redirect the request.
+
+**How does JWT populate `request.user`?** Simple JWT validates bearer access and loads the User referenced by the signed claim. DRF assigns the returned User to the request.
+
+**Why nest `UserProfileSerializer`?** The client receives the related DevLaunch details in one response. Reusing the existing serializer keeps its seven output fields consistent.
+
+**What happens to an attempted role change?** The whole nested object is read-only. It never enters the validated update, even when a valid name is submitted alongside it.
+
+**Why use `update_fields` on a partial edit?** It limits the database write to the submitted name columns so other changes made after reading the account survive.
+
+**Why check CSRF and authentication?** JWT identifies the account. The project's browser write policy also requires the matching CSRF cookie and submitted token.
+
+#### 14. Current Status and Next Step
+
+Module 2 Step 5 is complete for the local account fields. The versioned API design and additional product profile fields remain future work. The next step needs explicit owner approval. No email verification workflow, password reset, frontend, model change, project migration, commit or push was included.

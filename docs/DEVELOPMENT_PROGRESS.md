@@ -1,5 +1,40 @@
 # DevLaunch development progress
 
+## Module 2, Step 5 — User Profile API
+
+**31 December 2026 · Implemented and verified for local backend testing.** The [Step 5 lesson](../PERSONAL_DOCUMENTATION.md#step-5--user-profile-api) includes the implementation, request flow, [Postman walkthrough](../PERSONAL_DOCUMENTATION.md#step-5-postman), error examples and interview questions.
+
+### Behavior and scope
+
+- [ProfileSerializer](../backend/users/serializers.py#L219) uses Django User and the unchanged `UserProfileSerializer` for the nested profile. Only `first_name` and `last_name` are writable. DRF validates the optional names using Django's 150-character limits. It ignores read-only and unlisted input, including identifiers, email, passwords, role, plan, verification, staff flags, groups and permissions.
+- The serializer saves only the submitted names through `update_fields`. This prevents older account values from overwriting intervening changes. Read-only input alone causes no database write.
+- [ProfileView](../backend/users/views.py#L116) uses `RetrieveUpdateAPIView`, the existing default `JWTAuthentication` and `IsAuthenticated`. The existing account check runs in `get_object()` before it returns `self.request.user`. A missing profile or conflicting addresses return 401. Lost verification returns 403. No profile is created automatically.
+- [User routes](../backend/users/urls.py) add `GET` and `PATCH /api/auth/profile/`. GET returns account fields and a nested profile. PATCH requires the CSRF cookie and matching header and returns the updated representation. Authenticated HEAD and OPTIONS remain available. PUT, POST and DELETE return 405. The existing four account routes are unchanged.
+- Reported the difference from the [planned versioned profile](architecture/API_CONTRACT.md#3-user-profile-endpoints-apiv1profile) before implementation. Added the [local contract](architecture/API_CONTRACT.md#local-authentication-in-module-2) for the fields available today. Display name, bio, avatar, track, experience and progress fields remain planned.
+- Added [16 profile tests](../backend/users/tests.py#L798) and updated the personal guide and this log. The two README edits already present at the start of this step were left untouched.
+
+### Step 5 verification
+
+Commands ran from the outer `backend/` directory using the existing virtual environment. The sandbox blocked the private PostgreSQL socket initially. The approved retry confirmed the correct running instance. All database tests and the HTTP exercise followed the [guarded disposable database procedure](#step-4-command-log).
+
+| Command or check | Observed result |
+|---|---|
+| `.venv/bin/python manage.py check` and `.venv/bin/python manage.py check --database default` | Both passed with zero issues and zero silenced. |
+| `.venv/bin/python manage.py migrate --check`, `pg_ctl` and read-only `psql` checks | No pending operations. Development still has 31 applied migrations. The temporary database name was free before and after testing. |
+| `.venv/bin/python manage.py shell -c` | Confirmed the route, JWT authentication, permission class and serializer field settings. |
+| `.venv/bin/python manage.py test users.tests.ProfileAPITests --verbosity 2` | The initial 15 tests passed. Final **16 of 16 passed in 1.022 seconds**, including the added check that protected-only input saves with zero queries. |
+| Profile coverage | Exact nested response, single and two-name updates, validation, protected input, intervening account changes, owner isolation, invalid, expired, missing and wrong-type bearer, changed account state, CSRF, HEAD, OPTIONS and rejected methods. |
+| `.venv/bin/python manage.py test core users --verbosity 2` | **85 of 85 passed in 3.456 seconds**. All 69 previous tests passed, including registration, login, refresh and logout. |
+| `.venv/bin/python manage.py shell` with a loopback server and HTTP client | GET, HEAD and OPTIONS 200. Missing and invalid bearer 401. Missing CSRF 403. Invalid name 400. Protected-only and mixed PATCH 200 with protected data unchanged. Follow-up GET confirmed the name. PUT 405. Lost verification 403 and missing profile 401. |
+| Token integration | Refresh 200, profile with renewed access 200, logout 204, profile with still-valid access 200, revoked refresh 401. The temporary server stopped. Manual Postman and browser Admin checks were not run. |
+| Documentation and Git | Checked the 14 required headings in all ten lessons, resolved 263 local links and parsed 48 Python and JSON examples. Compared Step 5 snippets with the source and verified existing serializers were unchanged. `git diff --check` passed. |
+
+### Next step
+
+Await explicit owner approval. No model, project migration, dependency, JWT configuration, email verification, password reset, frontend, commit or push changes in this step.
+
+---
+
 ## Module 2, Step 4 — Token refresh and logout API
 
 **31 December 2026 · Implemented and verified for local backend testing.** See the [Step 4 lesson](../PERSONAL_DOCUMENTATION.md#step-4--token-refresh-and-logout-api) for the code, account and database checks, [Postman steps](../PERSONAL_DOCUMENTATION.md#step-4-postman) and interview notes.

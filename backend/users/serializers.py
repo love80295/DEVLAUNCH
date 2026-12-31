@@ -214,3 +214,26 @@ class LogoutSerializer(TokenBlacklistSerializer):
         if refresh.get('user_id') != str(user.pk):
             raise PermissionDenied('This refresh token belongs to another account.')
         return value
+
+
+class ProfileSerializer(serializers.ModelSerializer):
+    # Follow user.profile to show DevLaunch details without accepting nested edits.
+    profile = UserProfileSerializer(read_only=True)
+
+    class Meta:
+        model = User
+        # DRF uses Django's name fields and their 150-character limits.
+        # Passwords and administrative permissions are never part of this API.
+        fields = ['id', 'first_name', 'last_name', 'email', 'profile']
+        read_only_fields = ['id', 'email']
+
+    def update(self, instance, validated_data):
+        if 'first_name' in validated_data:
+            instance.first_name = validated_data['first_name']
+        if 'last_name' in validated_data:
+            instance.last_name = validated_data['last_name']
+
+        # Save only the submitted names. A full User save could overwrite a
+        # password or permission change made since authentication loaded the user.
+        instance.save(update_fields=validated_data.keys())
+        return instance
