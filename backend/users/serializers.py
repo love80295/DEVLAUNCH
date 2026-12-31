@@ -7,7 +7,11 @@ from django.db.models import Q
 from psycopg.errors import UniqueViolation
 from rest_framework import serializers
 from rest_framework.exceptions import AuthenticationFailed, PermissionDenied
-from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework_simplejwt.serializers import (
+    TokenBlacklistSerializer,
+    TokenObtainPairSerializer,
+    TokenRefreshSerializer,
+)
 
 from .models import UserProfile
 
@@ -173,3 +177,40 @@ class LoginSerializer(TokenObtainPairSerializer):
             'is_email_verified': self.user.profile.is_email_verified,
         }
         return data
+
+
+def validate_token_account(user):
+    # The account or its verification may have changed since login.
+    if not user.is_active or user.username != user.email or not hasattr(user, 'profile'):
+        raise AuthenticationFailed('No active account found for the given token.')
+    if not user.profile.is_email_verified:
+        raise PermissionDenied('Email verification is required.')
+
+
+class RefreshSerializer(TokenRefreshSerializer):
+    # The submitted secret is input only. Simple JWT builds the response.
+    refresh = serializers.CharField(write_only=True)
+
+    def validate(self, attrs):
+        # Verify the refresh token before trusting the account ID inside it.
+        refresh = self.token_class(attrs['refresh'])
+        try:
+            user = User.objects.select_related('profile').get(pk=refresh.get('user_id'))
+            validate_token_account(user)
+            # Simple JWT handles access token creation and any configured rotation.
+            return super().validate(attrs)
+        except User.DoesNotExist as error:
+            # The account can disappear before either lookup, including Simple JWT's.
+            raise AuthenticationFailed(self.error_messages['no_active_account']) from error
+
+
+class LogoutSerializer(TokenBlacklistSerializer):
+    def validate_refresh(self, value):
+        # DRF has authenticated the access token. Check the signed refresh token
+        # belongs to that same account before the parent serializer revokes it.
+        user = self.context['request'].user
+        validate_token_account(user)
+        refresh = self.token_class(value)
+        if refresh.get('user_id') != str(user.pk):
+            raise PermissionDenied('This refresh token belongs to another account.')
+        return value
