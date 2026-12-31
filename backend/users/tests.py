@@ -1,3 +1,4 @@
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib import admin
@@ -12,6 +13,7 @@ from rest_framework import serializers, status
 from rest_framework.test import APIClient, APIRequestFactory, APITestCase
 from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework_simplejwt.exceptions import InvalidToken
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
 from .models import UserProfile
@@ -604,3 +606,190 @@ class LoginAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
         self.assertGreater(int(response['Retry-After']), 14 * 60)
         self.assertLessEqual(int(response['Retry-After']), 15 * 60)
+
+
+class RefreshAndLogoutAPITests(APITestCase):
+    refresh_url = '/api/auth/token/refresh/'
+    logout_url = '/api/auth/logout/'
+
+    def setUp(self):
+        self.addCleanup(cache.delete, 'throttle_login_127.0.0.1')
+        self.client = APIClient(enforce_csrf_checks=True)
+        self.credentials = {'email': 'alex@example.com', 'password': 'Local test passphrase 85!'}
+        self.user = User.objects.create_user(
+            username=self.credentials['email'],
+            email=self.credentials['email'],
+            password=self.credentials['password'],
+        )
+        self.profile = UserProfile.objects.create(user=self.user, is_email_verified=True)
+
+        # Use the real login endpoint and its new CSRF header, just as Postman would.
+        response = self.client.options('/api/auth/login/')
+        self.client.credentials(HTTP_X_CSRFTOKEN=response['X-CSRFToken'])
+        login = self.client.post('/api/auth/login/', self.credentials, format='json')
+        self.assertEqual(login.status_code, status.HTTP_200_OK)
+        self.client.credentials(HTTP_X_CSRFTOKEN=login['X-CSRFToken'])
+        self.access = login.json()['access']
+        self.refresh = login.json()['refresh']
+        self.data = {'refresh': self.refresh}
+
+    def post_refresh(self):
+        return self.client.post(self.refresh_url, self.data, format='json')
+
+    def logout(self):
+        return self.client.post(
+            self.logout_url, self.data, format='json', HTTP_AUTHORIZATION='Bearer ' + self.access
+        )
+
+    def test_refresh_returns_a_new_access_token_without_a_bearer_header(self):
+        response = self.post_refresh()
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response['Cache-Control'], 'no-store')
+        self.assertEqual(set(response.json()), {'access'})
+        access = AccessToken(response.json()['access'])
+        self.assertEqual(access['user_id'], str(self.user.pk))
+        self.assertNotEqual(access['jti'], AccessToken(self.access)['jti'])
+        self.assertEqual(access['exp'] - access['iat'], 15 * 60)
+
+    def test_refresh_does_not_rotate_or_revoke_the_original_token(self):
+        # An old bearer header must not prevent renewal after access expires.
+        expired = AccessToken(self.access)
+        expired.set_exp(lifetime=timedelta(seconds=-1))
+        for attempt in range(2):
+            response = self.client.post(
+                self.refresh_url, self.data, format='json', HTTP_AUTHORIZATION='Bearer ' + str(expired)
+            )
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
+            self.assertEqual(set(response.json()), {'access'})
+        self.assertEqual(OutstandingToken.objects.get().user, self.user)
+        self.assertFalse(BlacklistedToken.objects.exists())
+
+    def test_missing_refresh_field(self):
+        self.data = {}
+        for response in (self.post_refresh(), self.logout()):
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+            self.assertEqual(response.json(), {'refresh': ['This field is required.']})
+
+    def test_invalid_expired_and_wrong_type_tokens(self):
+        # Let Simple JWT set an expiry in the past so the test needs no delay.
+        expired = RefreshToken(self.refresh)
+        expired.set_exp(lifetime=timedelta(seconds=-1))
+        for value, message in (
+            ('invalid', 'Token is invalid'),
+            (str(expired), 'Token is expired'),
+            (self.access, 'Token has wrong type'),
+        ):
+            with self.subTest(message=message):
+                self.data = {'refresh': value}
+                for response in (self.post_refresh(), self.logout()):
+                    self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+                    self.assertEqual(response.json(), {'detail': message, 'code': 'token_not_valid'})
+        self.assertFalse(BlacklistedToken.objects.exists())
+
+    def test_both_posts_require_csrf(self):
+        self.client.credentials()
+        self.assertEqual(self.post_refresh().status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.logout().status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(BlacklistedToken.objects.exists())
+
+    def test_logout_revokes_the_supplied_refresh_token(self):
+        outstanding = OutstandingToken.objects.get(user=self.user)
+        self.assertEqual(outstanding.jti, RefreshToken(self.refresh)['jti'])
+        response = self.logout()
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertEqual(response.content, b'')
+        self.assertEqual(BlacklistedToken.objects.get().token, outstanding)
+
+    def test_blacklisted_token_cannot_refresh_or_log_out_again(self):
+        self.assertEqual(self.logout().status_code, status.HTTP_204_NO_CONTENT)
+        for response in (self.post_refresh(), self.logout()):
+            self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+            self.assertEqual(response.json(), {
+                'detail': 'Token is blacklisted', 'code': 'token_not_valid',
+            })
+        self.assertEqual(BlacklistedToken.objects.count(), 1)
+
+    def test_logout_can_revoke_a_token_issued_before_blacklist_installation(self):
+        # Simulate the old login flow, which left no outstanding row for this token.
+        OutstandingToken.objects.get(user=self.user).delete()
+        self.assertEqual(self.post_refresh().status_code, status.HTTP_200_OK)
+        self.assertEqual(self.logout().status_code, status.HTTP_204_NO_CONTENT)
+        self.assertEqual(BlacklistedToken.objects.get().token.user, self.user)
+        self.assertEqual(self.post_refresh().status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_access_token_still_authenticates_after_logout(self):
+        self.assertEqual(self.logout().status_code, status.HTTP_204_NO_CONTENT)
+        request = APIRequestFactory().get('/', HTTP_AUTHORIZATION='Bearer ' + self.access)
+        user, token = JWTAuthentication().authenticate(request)
+        self.assertEqual(user, self.user)
+        self.assertEqual(token['token_type'], 'access')
+
+    def test_logout_leaves_another_login_for_the_same_user_usable(self):
+        second = self.client.post('/api/auth/login/', self.credentials, format='json')
+        self.assertEqual(second.status_code, status.HTTP_200_OK)
+        self.client.credentials(HTTP_X_CSRFTOKEN=second['X-CSRFToken'])
+        self.assertEqual(self.logout().status_code, status.HTTP_204_NO_CONTENT)
+        other_login = {'refresh': second.json()['refresh']}
+        response = self.client.post(self.refresh_url, other_login, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_logout_requires_a_valid_access_token(self):
+        response = self.client.post(self.logout_url, self.data, format='json')
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        expired = AccessToken(self.access)
+        expired.set_exp(lifetime=timedelta(seconds=-1))
+        for value in ('invalid', str(expired), self.refresh):
+            self.access = value
+            self.assertEqual(self.logout().status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertFalse(BlacklistedToken.objects.exists())
+
+    def test_logout_cannot_revoke_another_users_refresh_token(self):
+        other_email = 'sam@example.com'
+        other = User.objects.create_user(username=other_email, email=other_email)
+        UserProfile.objects.create(user=other, is_email_verified=True)
+        self.data = {'refresh': str(RefreshToken.for_user(other)), 'user_id': self.user.pk}
+        self.assertEqual(self.logout().status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(BlacklistedToken.objects.exists())
+        response = self.post_refresh()
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(AccessToken(response.json()['access'])['user_id'], str(other.pk))
+
+    def test_unverified_account_cannot_refresh_or_log_out(self):
+        self.profile.is_email_verified = False
+        self.profile.save()
+        self.assertEqual(self.post_refresh().status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.logout().status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(BlacklistedToken.objects.exists())
+
+    def test_inactive_account_cannot_refresh_or_log_out(self):
+        self.user.is_active = False
+        self.user.save()
+        self.assertEqual(self.post_refresh().status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(self.logout().status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_missing_profile_blocks_refresh_and_logout(self):
+        self.profile.delete()
+        self.assertEqual(self.post_refresh().status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(self.logout().status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_mismatched_addresses_block_refresh_and_logout(self):
+        self.user.email = 'different@example.com'
+        self.user.save()
+        self.assertEqual(self.post_refresh().status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(self.logout().status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_deleted_account_cannot_refresh_or_log_out(self):
+        self.user.delete()
+        self.assertIsNone(OutstandingToken.objects.get().user_id)
+        self.assertEqual(self.post_refresh().status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(self.logout().status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_unsupported_methods(self):
+        for url in (self.refresh_url, self.logout_url):
+            for method in ('GET', 'HEAD', 'PUT', 'PATCH', 'DELETE'):
+                with self.subTest(url=url, method=method):
+                    response = self.client.generic(
+                        method, url, HTTP_AUTHORIZATION='Bearer ' + self.access
+                    )
+                    self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
+        self.assertFalse(BlacklistedToken.objects.exists())

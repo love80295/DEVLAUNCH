@@ -1,5 +1,49 @@
 # DevLaunch development progress
 
+## Module 2, Step 4 — Token refresh and logout API
+
+**31 December 2026 · Implemented and verified for local backend testing.** See the [Step 4 lesson](../PERSONAL_DOCUMENTATION.md#step-4--token-refresh-and-logout-api) for the code, account and database checks, [Postman steps](../PERSONAL_DOCUMENTATION.md#step-4-postman) and interview notes.
+
+### Behavior and decisions
+
+- Reviewed the installed Simple JWT 5.5.1 source and [configuration](../backend/backend/settings.py#L49). Enabled `rest_framework_simplejwt.token_blacklist`. The owner chose to retain the defaults `ROTATE_REFRESH_TOKENS=False` and `BLACKLIST_AFTER_ROTATION=False`. No changes to lifetimes, signing, `JWTAuthentication`, the JSON login response, the login CSRF exchange or Admin sessions.
+- [URLs](../backend/users/urls.py) preserve registration and login. [Views](../backend/users/views.py#L81) extend Simple JWT's two generic token views. [Serializers](../backend/users/serializers.py#L182) check the current account and enforce logout ownership before delegating to Simple JWT. Both POSTs use the cookie and CSRF header from login.
+- `POST /api/auth/token/refresh/` accepts `{"refresh":"<refresh-token>"}` without requiring bearer access. A valid refresh token for a currently active and verified account returns 200 with a fresh 15-minute access token and `Cache-Control: no-store`. The refresh token keeps its original seven-day expiry.
+- `POST /api/auth/logout/` requires the owner's valid bearer access and the same JSON shape. The bare library view skips authentication and returns 200, so the local view sets `JWTAuthentication` and `IsAuthenticated` and returns an empty 204 on success. A different owner gets 403. Reuse and repeated logout with valid access get 401. Other logins are independent. Issued access tokens keep their own expiry.
+- The [API contract](architecture/API_CONTRACT.md#local-authentication-in-module-2) originally planned `/api/v1/auth/logout` and had no refresh path. Reported this difference before implementation. Documented the requested local routes separately from the planned versioned API. Updated the [root overview](../README.md), [backend setup](../backend/README.md), learning guide and this log. Added [18 tests](../backend/users/tests.py#L611).
+- No custom models, migration files, package changes, extra auth endpoints, frontend, Redis, commit or push.
+
+### Step 4 blacklist migrations
+
+1. The sandbox denied the private socket check. Direct read-only `pg_ctl` and `psql` checks confirmed the expected private cluster, 19 existing migrations, 11 application-owned tables and no blacklist tables. Reviewed all twelve package migrations, including the Python conversion of the temporary token ID field. The plan contained only `token_blacklist` operations.
+2. Automatic approval review initially declined the migration and temporary grant pending explicit confirmation. The owner then approved the twelve migrations and temporary schema CREATE in chat. A one-time Psycopg script checked the target, original privileges, schema and migration history. It used the private owner socket to grant `CREATE ON SCHEMA public` to the application role, ran the targeted migration under that role and revoked the grant in `finally`.
+3. All twelve migrations succeeded, `0001` through `0008` and `0010` through `0013`. Verified 31 migration records, 13 application-owned tables, no pending operations and six validated constraints on the new tables. `token_blacklist_outstandingtoken` stores the full refresh token, a unique `jti` and a nullable account link. `token_blacklist_blacklistedtoken` has a unique link to that row. Treat the tables and their Admin views as sensitive.
+4. Verified schema CREATE and CREATEDB were both false afterward. The existing development account and profile counts stayed unchanged. Both new tables were empty in development. No reset, development test account or persistent privilege elevation.
+
+### Step 4 checks and results
+
+Commands used the existing virtual environment in the outer `backend/` directory. The focused suite, full suite and separate HTTP exercise each used the [guarded disposable database procedure](#step-4-command-log). The guard checks the test database name before each run. Process-only overrides enabled the private socket for trusted test code.
+
+| Command or check | Observed result |
+|---|---|
+| `.venv/bin/python manage.py shell -c` | Confirmed both lifetimes and both rotation flags, four account route mappings and reverse ORM names. |
+| `.venv/bin/python manage.py check` and `.venv/bin/python manage.py check --database default` | Both passed with zero issues and zero silenced. |
+| `.venv/bin/python -m pip --disable-pip-version-check --no-cache-dir check` | No broken requirements. |
+| `.venv/bin/python manage.py showmigrations token_blacklist`, `migrate token_blacklist --plan` and `sqlmigrate token_blacklist 0001` | Verified package history, targeted plan and initial SQL before applying. |
+| `.venv/bin/python manage.py migrate token_blacklist --noinput` | All twelve operations in the approved plan succeeded. |
+| `.venv/bin/python manage.py showmigrations token_blacklist`, `migrate --plan` and `migrate --check` | All twelve marked applied, no pending migrations. Read-only PostgreSQL queries confirmed columns, constraints, ownership and privileges. |
+| `.venv/bin/python manage.py test users.tests.RefreshAndLogoutAPITests --verbosity 2` | First 17 passed. Final **18 of 18 passed** after adding the pre-installation token case. Covered renewal, expired access, reuse without rotation, expiry, missing or invalid credentials, wrong token type, logout, replay, access after logout, ownership, independent logins, account changes, CSRF and method restrictions. |
+| `.venv/bin/python manage.py test core users --verbosity 2` | First 68 passed. Final **69 of 69 passed in 2.436 seconds**, including all 51 previous tests. |
+| `.venv/bin/python manage.py shell` with a temporary loopback WSGI server and cookie-aware HTTP client | OPTIONS 200, register 201, unverified login 403, verified login 200, refresh 200, anonymous logout 401, logout with renewed access 204, replay and repeated logout 401. One matching pair of token rows. No secrets printed. |
+| Cleanup | Django removed the temporary databases and the test server stopped. Manual Postman and browser Admin checks were not performed. Rotation-enabled behavior was outside this step. |
+| Documentation and Git | Verified all 14 headings in each of nine lessons, checked local links, parsed the Python and JSON examples and compared the new implementation snippets with the source. Reviewed the changed files and ran `git diff --check`. |
+
+### Open decisions
+
+Production browser storage and transport, shared throttling, signing-key separation, API versioning, reset invalidation, outstanding access policy, socket and preview revocation, and expired-token cleanup scheduling remain open. The installed Django and DRF versions are outside Simple JWT 5.5.1's [published support list](https://django-rest-framework-simplejwt.readthedocs.io/en/stable/getting_started.html#requirements). Await explicit approval for the next step.
+
+---
+
 ## Module 2, Step 3 — Login API and Simple JWT
 
 **30 December 2026 · Implemented and verified for backend testing.** Public `POST /api/auth/login/` accepts email and password with CSRF protection. See the [personal lesson](../PERSONAL_DOCUMENTATION.md#step-3--login-api-and-simple-jwt) for the source, flow, test account setup and Postman examples.

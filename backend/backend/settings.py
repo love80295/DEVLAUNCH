@@ -54,6 +54,8 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'rest_framework',
+    # Record issued refresh tokens so logout can revoke one before it expires.
+    'rest_framework_simplejwt.token_blacklist',
     'core.apps.CoreConfig',
     'users.apps.UsersConfig',
 ]
@@ -125,7 +127,7 @@ REST_FRAMEWORK = {
     },
 }
 
-# Use the proposed lifetimes for backend testing. No refresh route is enabled.
+# Keep the backend test lifetimes and Simple JWT's default rotation settings.
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=15),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
