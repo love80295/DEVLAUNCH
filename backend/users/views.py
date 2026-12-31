@@ -1,12 +1,15 @@
 from django.middleware.csrf import get_token, rotate_token
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect
+from rest_framework import status
 from rest_framework.generics import CreateAPIView
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle, ScopedRateThrottle
-from rest_framework_simplejwt.views import TokenObtainPairView
+from rest_framework_simplejwt.authentication import JWTAuthentication
+from rest_framework_simplejwt.views import TokenBlacklistView, TokenObtainPairView, TokenRefreshView
 
-from .serializers import LoginSerializer, RegisterSerializer
+from .serializers import LoginSerializer, LogoutSerializer, RefreshSerializer, RegisterSerializer
 
 
 # Check CSRF on the inherited POST method even when the visitor is anonymous.
@@ -73,3 +76,31 @@ class LoginView(TokenObtainPairView):
         response['X-CSRFToken'] = get_token(request)
         response['Cache-Control'] = 'no-store'
         return response
+
+
+class RefreshView(TokenRefreshView):
+    # The refresh token proves identity even when the access token has expired.
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    serializer_class = RefreshSerializer
+
+    @method_decorator(csrf_protect)
+    def post(self, request, *args, **kwargs):
+        # Check the same CSRF cookie and header as login. Keep tokens out of caches.
+        response = super().post(request, *args, **kwargs)
+        response['Cache-Control'] = 'no-store'
+        return response
+
+
+class LogoutView(TokenBlacklistView):
+    # Simple JWT's token views skip authentication by default. Logout requires
+    # a bearer access token so the serializer can check ownership before revocation.
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsAuthenticated]
+    serializer_class = LogoutSerializer
+
+    @method_decorator(csrf_protect)
+    def post(self, request, *args, **kwargs):
+        # The parent raises an error for an invalid token. Only success returns 204.
+        super().post(request, *args, **kwargs)
+        return Response(status=status.HTTP_204_NO_CONTENT)
