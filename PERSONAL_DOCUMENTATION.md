@@ -17,13 +17,15 @@ DevLaunch is a coding practice platform for learning Django and React through ha
   3. [Login API and Simple JWT](#step-3--login-api-and-simple-jwt)
   4. [Token refresh and logout API](#step-4--token-refresh-and-logout-api) · [Postman walkthrough](#step-4-postman)
   5. [User Profile API](#step-5--user-profile-api) · [Postman walkthrough](#step-5-postman)
+- [Module 3 — Track and Lab Management](#module-3--track-and-lab-management)
+  1. [Track Model](#step-1--track-model) · [Django Admin walkthrough](#track-admin-walkthrough) · [Test results](#track-test-results)
 
 ## Technology stack
 
 | Tool | Job in this checkout |
 |---|---|
 | Python 3.13.1 and `.venv` | Run the backend with a project-specific set of packages. |
-| Django 5.2.20 | Route requests, interact with the database and manage accounts and Admin. |
+| Django 5.2.20 | Route requests, interact with the database and manage accounts and learning tracks in Admin. |
 | Django REST Framework (DRF) 3.18.3 | Check permissions, validate input, nest profile data and handle retrieval and partial updates. |
 | Simple JWT 5.5.1 and PyJWT 2.15.1 | Issue a signed pair at login, authenticate access, renew access and revoke refresh tokens in PostgreSQL. |
 | PostgreSQL 16 and Psycopg 3.3.11 | Store records and let Django send SQL to the database. |
@@ -31,7 +33,7 @@ DevLaunch is a coding practice platform for learning Django and React through ha
 | argon2-cffi 25.1.0 | Support Django's preferred password hasher. |
 | Django test runner, DRF API client and Python mock | Exercise models, serializers, HTTP behavior and controlled failures. |
 
-Package versions come from [requirements.txt](backend/requirements.txt). React, production browser credential storage and verification mail remain future work.
+Package versions come from [requirements.txt](backend/requirements.txt). The React frontend and production browser credential storage remain future work. Email verification, forgot password and reset password are deferred.
 
 ## Project folder structure
 
@@ -48,6 +50,7 @@ DEVLAUNCH/
 │   ├── .env.example              Setting names for a new checkout
 │   ├── backend/                  settings.py, urls.py, asgi.py and wsgi.py
 │   ├── core/                     Shared functionality and health API
+│   ├── labs/                     Track model, Admin, initial migration and tests
 │   └── users/                    Registration, login, refresh, logout, profile API, model, admin and tests
 └── docs/
     ├── CODING_STANDARDS.md       Code and lesson conventions
@@ -57,7 +60,7 @@ DEVLAUNCH/
 
 ## How to use the evidence
 
-In the foundation lessons, **Current** describes code inspected or checks repeated during Module 2 Step 1. **Historical** refers to the [development log](docs/DEVELOPMENT_PROGRESS.md) or an owner report. Each new lesson records its own test run. See [Module 2 Step 5](#step-5--user-profile-api) for the latest API checks and [Step 4](#step-4--token-refresh-and-logout-api) for the blacklist schema. The [API contract](docs/architecture/API_CONTRACT.md) and [database design](docs/architecture/DATABASE_DESIGN.md) also include future work.
+In the foundation lessons, **Current** describes code inspected or checks repeated during Module 2 Step 1. **Historical** refers to the [development log](docs/DEVELOPMENT_PROGRESS.md) or an owner report. Each new lesson records its own test run. See [Module 3 Step 1](#track-test-results) for the latest regression results and [Module 2 Step 4](#step-4--token-refresh-and-logout-api) for the blacklist schema. The [API contract](docs/architecture/API_CONTRACT.md) and [database design](docs/architecture/DATABASE_DESIGN.md) also include future work.
 
 Commands below use the outer `backend/` directory. For interactive work, start at the repository root and run `cd backend`, then `source .venv/bin/activate`. With that environment active, `python` uses the same interpreter as `.venv/bin/python`. Historical setup commands describe how the project was built. Avoid repeating initialization in this checkout.
 
@@ -378,7 +381,7 @@ Postman cannot inspect the schema. Use the migration checks and ORM tests below.
 | `python manage.py migrate` | Historical application of the reviewed plan. |
 | `python manage.py migrate --check` | Check for pending migrations without applying them. |
 
-**Running database tests on this checkout.** The application login cannot create a test database. For trusted local code only, the [guarded test command](docs/DEVELOPMENT_PROGRESS.md#step-4-command-log) checks that the temporary name is free before running the suite through the private peer socket. Run it from the outer backend directory with the private server running. Use `manage.py test core users --verbosity 2` in that command to exercise both apps. Stop if the check fails or finds an existing database. Never point tests at development data.
+**Running database tests on this checkout.** The application login cannot create a test database. For trusted local code only, the [guarded test command](docs/DEVELOPMENT_PROGRESS.md#step-4-command-log) checks that the temporary name is free before running the suite through the private peer socket. Run it from the outer backend directory with the private server running. Use `manage.py test core users labs --verbosity 2` in that command to exercise all three project apps. Stop if the check fails or finds an existing database. Never point tests at development data.
 
 #### 11. Testing Results
 
@@ -477,7 +480,7 @@ The Step 5 command log records `python manage.py check --database default` for d
 
 #### 11. Testing Results
 
-**Historical** — all 14 tests passed. The Django client received 503 while PostgreSQL was already stopped and 200 after startup. Live curl returned 200 for GET and 405 for POST. Postman was not run. See Module 2 for the latest automated regression run.
+**Historical** — all 14 tests passed. The Django client received 503 while PostgreSQL was already stopped and 200 after startup. Live curl returned 200 for GET and 405 for POST. Postman was not run. See the [latest regression run](#track-test-results).
 
 #### 12. Security Considerations
 
@@ -494,6 +497,8 @@ The response exposes only coarse health states. Never include credentials, hosts
 Module 1 is complete. Module 2 starts with registration input and database writes. The versioned health contract remains unresolved.
 
 ## Module 2 — Authentication
+
+> **Current checkout, 1 January 2027.** The owner deferred email verification, forgot password and reset password. Registration still sets `is_email_verified=False`. The local login, refresh, logout and profile checks no longer require that flag. The code samples, diagrams and results in Steps 3–5 describe the original implementation. Their verification-specific 403 responses are historical. See the [current test results](#track-test-results) before repeating those exercises.
 
 ### Step 1 — Registration serializer
 
@@ -972,7 +977,7 @@ Module 2 Step 2 is complete. Step 3 adds email login and token issuance for veri
 
 #### 1. Objective
 
-Send an email and password to `POST /api/auth/login/`. A verified learner with valid credentials receives an account summary and two signed JSON Web Tokens (JWTs). A new registration starts unverified, so it cannot log in immediately.
+Send an email and password to `POST /api/auth/login/`. A verified learner with valid credentials receives an account summary and two signed JSON Web Tokens (JWTs). At Step 3 an unverified account could not log in immediately. The current local backend allows login while verification is deferred.
 
 #### 2. Why Is This Required?
 
@@ -1255,9 +1260,9 @@ Expect 201 with `{"first_name":"Alex","last_name":"Rivera","email":"alex+login@e
 }
 ```
 
-Expect 403 with `{"detail":"Email verification is required."}`. No token should be issued. A Django HTML 403 suggests a CSRF problem. Repeat OPTIONS and check the cookie and hostname.
+Today a valid fresh signup can log in with 200 and `is_email_verified: false`. Skip C and use the response as in D. The original Step 3 result was 403 with `{"detail":"Email verification is required."}`. A Django HTML 403 suggests a CSRF problem. Repeat OPTIONS and check the cookie and hostname.
 
-**C. Simulate verification only for the disposable local account.** Sign in to [Admin user profiles](http://127.0.0.1:8000/admin/users/userprofile/) as an authorized administrator. Search the new address, open its profile, check **Is email verified** and save. This is a local test setup. It does not prove mailbox ownership. Never use this shortcut to approve a real user's email.
+**C. Historical simulation for a disposable local account.** Sign in to [Admin user profiles](http://127.0.0.1:8000/admin/users/userprofile/) as an authorized administrator. Search the new address, open its profile, check **Is email verified** and save. This is a local test setup. It does not prove mailbox ownership. Never use this shortcut to approve a real user's email.
 
 **D. Repeat login.** For an already verified test account you can start here. Obtain a fresh CSRF header with OPTIONS and send the login JSON above with the same password. Expect **200 OK**. The ID varies. The token values below are placeholders.
 
@@ -1369,7 +1374,7 @@ All changes are in existing files. The migrations and token models already ship 
 | File | Responsibility |
 |---|---|
 | [backend/backend/settings.py](backend/backend/settings.py#L49) | Enable the blacklist app. Keep the existing lifetimes and rotation settings. |
-| [backend/users/serializers.py](backend/users/serializers.py#L182) | Recheck the account and compare the refresh owner with the authenticated user before logout. |
+| [backend/users/serializers.py](backend/users/serializers.py#L178) | Recheck the account and compare the refresh owner with the authenticated user before logout. |
 | [backend/users/views.py](backend/users/views.py#L88) | Apply CSRF, prevent caching of renewed access, require authentication at logout and return 204. |
 | [backend/users/urls.py](backend/users/urls.py) | Add two POST routes to the existing account prefix. |
 | [backend/users/tests.py](backend/users/tests.py#L611) | Exercise both routes, current account state, ownership and database effects in 18 tests. |
@@ -1383,7 +1388,7 @@ All changes are in existing files. The migrations and token models already ship 
 
 [Step 3](#step-3--login-api-and-simple-jwt) explains `LoginSerializer` and `LoginView`. The serializer still maps a normalized email to Django's username, delegates authentication to Simple JWT and checks the account and profile before issuance. The view still rotates the CSRF secret on success and returns `user`, `access` and `refresh` in JSON with `Cache-Control: no-store`. DRF's default remains `rest_framework_simplejwt.authentication.JWTAuthentication`. Django Admin still uses sessions.
 
-These are the two complete settings blocks involved. `timedelta` is imported from Python's `datetime` module. Enabling the app lets the existing login code record newly issued refresh tokens automatically.
+These are the two settings blocks as they stood at Step 4. [Module 3](#step-1--track-model) adds the labs app. `timedelta` is imported from Python's `datetime` module. Enabling the app lets the existing login code record newly issued refresh tokens automatically.
 
 ```python
 from datetime import timedelta
@@ -1692,7 +1697,7 @@ Expect **201 Created** with `{"first_name":"Alex","last_name":"Rivera","email":"
 {"email":"alex+step4@example.com","password":"{{test_password}}"}
 ```
 
-For a fresh signup, expect **403** with `{"detail":"Email verification is required."}`. For this disposable local test account only, an authorized administrator can open [Admin user profiles](http://127.0.0.1:8000/admin/users/userprofile/) in a separate browser, search for the address, set **Is email verified** and save. This simulates verification for testing. A real account still needs proof of mailbox ownership. Alternatively, use an already verified local test account. Repeat login OPTIONS and POST with the right credentials.
+On the current checkout, continue to step 3 with the successful response. A new signup will show `is_email_verified: false`. **Historical Step 4 exercise.** A fresh signup previously received 403 with `{"detail":"Email verification is required."}`. For this disposable local test account only, an authorized administrator can open [Admin user profiles](http://127.0.0.1:8000/admin/users/userprofile/) in a separate browser, search for the address, set **Is email verified** and save. This simulates verification for testing. A real account still needs proof of mailbox ownership. Alternatively, use an already verified local test account. Repeat login OPTIONS and POST with the right credentials.
 
 **3. Capture the token pair and the new CSRF header.** A successful login returns **200 OK**. The account ID will vary.
 
@@ -1843,7 +1848,7 @@ Seven existing files changed in Step 5.
 
 | File | Responsibility |
 |---|---|
-| [users/serializers.py](backend/users/serializers.py#L219) | Add `ProfileSerializer` for Django User. Reuse the unchanged `UserProfileSerializer` for the nested object. |
+| [users/serializers.py](backend/users/serializers.py#L213) | Add `ProfileSerializer` for Django User. Reuse the unchanged `UserProfileSerializer` for the nested object. |
 | [users/views.py](backend/users/views.py#L116) | Add `ProfileView` with bearer authentication, account checks and CSRF protection for PATCH. |
 | [users/urls.py](backend/users/urls.py) | Map `profile/` alongside the four existing account routes. |
 | [users/tests.py](backend/users/tests.py#L798) | Add 16 profile tests using isolated PostgreSQL. |
@@ -1895,7 +1900,7 @@ For `{"last_name":"  Chen  ","email":"other@example.com","profile":{"role":"admi
 
 ##### The current account and the view
 
-The existing [Step 4 account check](backend/users/serializers.py#L182) already covers a missing profile, inconsistent identity, inactivity and lost verification.
+At Step 5 the [account check](backend/users/serializers.py#L178) covered a missing profile, inconsistent identity, inactivity and lost verification. The final verification condition below has since been removed.
 
 ```python
 def validate_token_account(user):
@@ -2081,7 +2086,7 @@ Use a disposable local account. Manual PATCH requests change the database used b
 **A. Start the backend and sign in**
 
 1. With [local PostgreSQL running](backend/README.md#run-this-checkout), run `cd backend` from the repository root and then `.venv/bin/python manage.py runserver 127.0.0.1:8000 --noreload`.
-2. Use a verified test account. If needed, follow [Step 4's disposable registration and verification setup](#step-4-postman) using `Alex+Step5@Example.com`. Registration alone creates an unverified profile.
+2. Use a disposable account. If needed, follow [Step 4's registration setup](#step-4-postman) using `Alex+Step5@Example.com`. Leave the verification flag unchanged.
 3. Keep Postman's cookie jar enabled. Send `OPTIONS http://127.0.0.1:8000/api/auth/login/` with **No Auth**, `Accept: application/json` and no body. Expect 200. Keep the cookie and copy the response's `X-CSRFToken` privately.
 4. Send `POST http://127.0.0.1:8000/api/auth/login/` with **No Auth**, `Accept: application/json`, `Content-Type: application/json` and `X-CSRFToken` from OPTIONS. Use **Body → raw → JSON** and your private test password.
 
@@ -2126,7 +2131,7 @@ Expect 200 with `last_name` set to `Chen` and the original first name. Repeat GE
 | Send authenticated HEAD and OPTIONS to the profile URL | HEAD returns no body. OPTIONS lists the four allowed methods. |
 | Change PATCH to PUT | 405. |
 
-**Troubleshooting.** A 401 can mean missing or expired access. Renew it using [Step 4](#step-4-postman) if the refresh token is valid. A 401 about the account can also indicate a missing profile or inconsistent addresses. A JSON 403 mentioning verification means the profile is unverified. For an HTML 403, use the current cookie and header, keep the host consistent and repeat OPTIONS on login if needed. Profile OPTIONS returns metadata and does not bootstrap CSRF. Stop the local server with Ctrl+C after the exercise.
+**Troubleshooting.** A 401 can mean missing or expired access. Renew it using [Step 4](#step-4-postman) if the refresh token is valid. A 401 about the account can also indicate a missing profile or inconsistent addresses. The JSON 403 for an unverified profile belongs to the original Step 5 flow. For an HTML 403, use the current cookie and header, keep the host consistent and repeat OPTIONS on login if needed. Profile OPTIONS returns metadata and does not bootstrap CSRF. Stop the local server with Ctrl+C after the exercise.
 
 #### 10. Commands Executed
 
@@ -2183,4 +2188,243 @@ Django removed the disposable databases and the HTTP server stopped. Manual Post
 
 #### 14. Current Status and Next Step
 
-Module 2 Step 5 is complete for the local account fields. The versioned API design and additional product profile fields remain future work. The next step needs explicit owner approval. No email verification workflow, password reset, frontend, model change, project migration, commit or push was included.
+Module 2 Step 5 is complete for the local account fields. The versioned API design and additional product profile fields remain future work. [Module 3](#module-3--track-and-lab-management) starts with the Track model. No email verification workflow, password reset, frontend, model change, project migration, commit or push was included.
+
+## Module 3 — Track and Lab Management
+
+### Step 1 — Track Model
+
+#### 1. Objective
+
+A **Track** is a learning path for one subject. React Engineering and Django Backend are two tracks. A future exercise about updating a component would belong to React Engineering. Staff can now create and edit the paths in Django Admin before any exercises exist.
+
+#### 2. Why Is This Required?
+
+Suppose we rename **React Engineering** to **React Fundamentals**. Storing the title on one track gives us one place to edit it. Its permanent ID and its short URL label, `react`, can stay the same. We can also prepare a second track without publishing it immediately.
+
+#### 3. Prerequisite Concepts
+
+- A **model** describes a table. A `Track` instance represents one row. Django's ORM turns Python queries into SQL.
+- A **UUID** is a generated identifier. Django uses it to find the same record after a title change.
+- A **slug** is a short piece of text suitable for a URL. In the planned `/api/v1/tracks/react` address, `react` selects one track. Django's default `SlugField` accepts ASCII letters, digits, hyphens and underscores. Spaces fail validation. Enter lowercase values by convention. Django does not automatically lowercase them or derive them from the title.
+- A **migration** records the schema change in a Python file. Applying it creates the table in PostgreSQL.
+- A **ModelAdmin** configures the built-in staff interface. Django can already build the form from our fields and check permissions.
+
+#### 4. Files Created or Modified
+
+| File | Responsibility |
+|---|---|
+| [labs/__init__.py](backend/labs/__init__.py) and [migrations/__init__.py](backend/labs/migrations/__init__.py) | Mark the app and migration directories as Python packages. |
+| [labs/apps.py](backend/labs/apps.py) and [settings.py](backend/backend/settings.py#L61) | Identify the new app and load it beside `core` and `users`. |
+| [labs/models.py](backend/labs/models.py) | Define the Track fields, table name and readable label. |
+| [labs/admin.py](backend/labs/admin.py) | Register Track and select the list columns. |
+| [labs/migrations/0001_initial.py](backend/labs/migrations/0001_initial.py) | Create just the Track table and its indexes. |
+| [labs/tests.py](backend/labs/tests.py) | Exercise model behavior, Admin submissions and staff permissions. |
+| [Backend guide](backend/README.md) and [project structure](docs/architecture/PROJECT_STRUCTURE.md) | Show where to find the app and check migration status. |
+| [Personal guide](PERSONAL_DOCUMENTATION.md) and [development log](docs/DEVELOPMENT_PROGRESS.md#track-migration) | Record the lesson, migration review, results and deferred features. |
+
+#### 5. Implementation Explanation
+
+**Register the app.** The entry `'labs.apps.LabsConfig'` in `INSTALLED_APPS` tells Django to load `LabsConfig` from `labs/apps.py`. Django discovers the model and Admin registration during startup. The existing `admin.site.urls` already handles the staff pages.
+
+**Complete model in `backend/labs/models.py`**
+
+```python
+import uuid
+
+from django.db import models
+
+
+class Track(models.Model):
+    # Django generates a new UUID for each track. Staff never type this ID.
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+
+    # Learners see this title, for example "React Engineering".
+    name = models.CharField(max_length=100)
+
+    # A short label such as "react" identifies one track in catalogue URLs.
+    slug = models.SlugField(max_length=50, unique=True)
+
+    # Explain what learners will practice in this track.
+    description = models.TextField()
+
+    # Store the catalogue icon's name, such as "atom", as plain text.
+    icon_name = models.CharField()
+
+    # Lower numbers put a track earlier when the catalogue sorts by this field.
+    display_order = models.SmallIntegerField(default=0)
+
+    # New tracks start unpublished so staff can prepare them before release.
+    is_published = models.BooleanField(default=False)
+
+    # Record when the track is first saved.
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    # Refresh the edit time on each ordinary save.
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        # Keep the table name specified in the database design for the labs app.
+        db_table = 'curriculum_track'
+
+    def __str__(self):
+        # Show the title when Django displays a track in Admin.
+        return self.name
+```
+
+The [approved Track design](docs/architecture/DATABASE_DESIGN.md#24-curriculum_track-track) names the visibility flag `is_published`. A second `is_active` flag would leave us with two answers to the same question. The [planned catalogue](docs/architecture/API_CONTRACT.md#4-tracks--labs-catalogue-apiv1tracks-apiv1labs) will select published tracks. Checking this box today only changes stored data.
+
+| Field | What it stores and why |
+|---|---|
+| `id` | The UUID primary key. Passing `uuid.uuid4` lets Django call the function separately for each new instance. `editable=False` keeps the ID off the form. |
+| `name` | The title learners will see, up to 100 characters. Titles can repeat. |
+| `slug` | A required, unique label up to 50 characters. A title change leaves the slug alone. Editing the slug itself could break future links. |
+| `description` | Required text explaining the skills a learner will practice. |
+| `icon_name` | A required text key such as `atom` or `server`. The design specifies `VARCHAR` without a length. PostgreSQL supports that directly. No image is stored. |
+| `display_order` | A small integer starting at 0. A query can sort by it. Two rows may share the same value. |
+| `is_published` | A yes/no field starting at false. Staff can still see and edit unpublished rows. |
+| `created_at` | First save time. Django sets this once with `auto_now_add`. |
+| `updated_at` | Most recent ordinary save time. Django refreshes it with `auto_now`. A bulk `QuerySet.update()` skips the normal save. |
+
+`Meta.db_table` tells Django to use the documented PostgreSQL name `curriculum_track`. The Python import stays `from labs.models import Track`. The `__str__()` method returns the current title when Django needs a label for the object.
+
+**Complete Admin registration in `backend/labs/admin.py`**
+
+```python
+from django.contrib import admin
+
+from .models import Track
+
+
+# Use Django's standard forms and permissions to manage tracks.
+@admin.register(Track)
+class TrackAdmin(admin.ModelAdmin):
+    # Staff can check the URL label, order and publication status at a glance.
+    list_display = ['name', 'slug', 'display_order', 'is_published']
+```
+
+`@admin.register(Track)` connects the model to `TrackAdmin`. The strings in `list_display` name the four columns on the list page. The add form also includes the description and icon. Django supplies the ID and both timestamps behind the scenes.
+
+#### 6. Internal Working
+
+1. An authorized staff member opens **Labs → Tracks → Add track**. Django checks the session and add permission, then builds the HTML form.
+2. On **Save**, the browser submits the form and CSRF token. Django checks the fields and looks for an existing slug. A validation error keeps the form open and shows which field needs attention.
+3. For valid data, Django saves the track. PostgreSQL enforces uniqueness even if two staff members submit the same slug almost simultaneously.
+4. Admin records the addition in `django_admin_log` and redirects to the list for a user with view permission. A fresh request reads the saved rows.
+
+#### 7. Database Impact
+
+The [initial migration](backend/labs/migrations/0001_initial.py) has an empty dependency list and one `CreateModel` operation. No other model needs to exist first. There are no foreign keys, reverse accessors, deletion rules, lab tables or profile changes in this step.
+
+The reviewed SQL created `curriculum_track` with nine non-null columns. PostgreSQL enforces a primary key on `id` and a unique constraint on `slug`. Each gets an index. Django also generated a PostgreSQL index for slug pattern searches. No manual index was added. The migration shows `SlugField(unique=True)` because 50 is already Django's default. The SQL confirmed `varchar(50)`.
+
+Django supplies the UUID, defaults and timestamps. Admin validates required text and slug syntax. PostgreSQL's `NOT NULL` rule alone permits an empty string. A direct `save()` skips `full_clean()`, which is why the tests check field validation and database uniqueness separately.
+
+**Read-only shell exercise.** Run `python manage.py shell` from the activated backend environment.
+
+```python
+from labs.models import Track
+
+print(Track.objects.count())
+published = Track.objects.filter(is_published=True).order_by('display_order', 'name')
+print(list(published.values_list('name', flat=True)))
+```
+
+The first line of output counts every row. The second lists only published titles, sorting ties by name. The fresh development table returned `0` and `[]`. With just the two example rows below, the expected results are `2` and `['Django Backend']`.
+
+#### 8. API Details
+
+There is no Track REST endpoint, serializer, JSON body or API authentication policy yet. Admin serves HTML through Django's existing session and permission system.
+
+| Request | Result for authorized staff |
+|---|---|
+| `GET /admin/labs/track/` | `TrackAdmin.changelist_view` returns 200 with the list. Requires view or change permission. |
+| `GET /admin/labs/track/add/` | `TrackAdmin.add_view` returns 200 with a blank form. Requires add permission. |
+| `POST /admin/labs/track/add/` | Submit the six editable fields and CSRF token. An unchecked box is omitted. **Save** with add and view permissions returns 302 to the list. Invalid input returns 200 with the form errors. |
+
+A signed-out visitor is redirected to Admin login. A staff member without add permission receives 403 on the add page. No DRF view or JWT is involved.
+
+#### 9. Postman Testing
+
+Postman has no Track API to call in Step 1. Use the HTML form for this check.
+
+<a id="track-admin-walkthrough"></a>
+
+##### Django Admin walkthrough
+
+1. Start [local PostgreSQL](backend/README.md#run-this-checkout). From the repository root run `cd backend`, then `source .venv/bin/activate`.
+2. Run `python manage.py showmigrations labs`. Expect `[X] 0001_initial`. Run `python manage.py runserver 127.0.0.1:8000 --noreload`.
+3. Open [Django Admin](http://127.0.0.1:8000/admin/) with an authorized administrator or active staff account with Track add and view permissions. Under **Labs**, select [Tracks](http://127.0.0.1:8000/admin/labs/track/). Check which slugs already exist.
+4. For each missing example, select [Add track](http://127.0.0.1:8000/admin/labs/track/add/), enter one column below and choose **Save**. Manual saves persist in the connected database. Use a disposable database for practice.
+
+| Form field | React example | Django example |
+|---|---|---|
+| Name | React Engineering | Django Backend |
+| Slug | `react` | `django` |
+| Description | Practice building React components. | Practice building Django applications. |
+| Icon name | `atom` | `server` |
+| Display order | 1 | 2 |
+| Is published | Unchecked | Checked |
+
+5. Confirm both names, slugs, order values and publication icons on the list. Open a saved row to check its description and icon name. The display order column stores a value. Click its heading to sort the Admin list.
+6. In a disposable database, try adding the same `django` slug again. Expect a field error and no third row. Try `react basics` to see why spaces fail. Stop the local server with Ctrl+C.
+
+**Troubleshooting.** If **Labs** is missing, check the account's model permissions and the app entry in settings. For a missing table, verify the server's database and `showmigrations labs` before reviewing the plan. Never reset the database. A 200 after submitting can mean the form needs corrections. Look for field errors and verify the saved row.
+
+#### 10. Commands Executed
+
+From the outer `backend/` directory, commands used `.venv/bin/python`. Generation and application below are historical actions for this checkout. Database tests used the [guarded test procedure](docs/DEVELOPMENT_PROGRESS.md#step-4-command-log).
+
+| Command | Purpose |
+|---|---|
+| `python manage.py test core users --verbosity 1` | Establish the baseline before creating the app. |
+| `python manage.py startapp labs` | Create the app beside `manage.py`. The unused view placeholder was removed. |
+| `python manage.py check` and `python manage.py check --database default` | Check settings, model and Admin configuration. |
+| `python manage.py makemigrations labs --noinput` | Generate the single initial migration. |
+| `python manage.py migrate labs 0001 --plan` and `python manage.py sqlmigrate labs 0001` | Review the targeted operations and actual PostgreSQL SQL. |
+| `python manage.py test labs --verbosity 2` | Exercise the migration, model and Admin on a fresh test database before applying to development. |
+| `python manage.py shell` with `call_command('migrate', 'labs', '0001', interactive=False)` | Apply the reviewed change in the [guarded development transaction](docs/DEVELOPMENT_PROGRESS.md#track-migration). |
+| `python manage.py showmigrations labs`, `migrate --plan`, `migrate --check` and `makemigrations --check --dry-run` | Compare applied history, pending operations and model definitions. |
+| `python manage.py shell` and read-only `psql` checks | Inspect the schema, verify Admin over local HTTP and check account behavior on separate disposable databases. |
+| `python manage.py test core users labs --verbosity 1` | Compare all three apps with the baseline. |
+
+<a id="track-test-results"></a>
+
+#### 11. Testing Results
+
+**Fresh checks on 1 January 2027**
+
+| Check | Observed result |
+|---|---|
+| Before Track | 82 of 85 passed in 2.772 seconds. Three existing tests expected unverified accounts to receive 403. |
+| Track tests | **6 of 6 passed in 0.059 seconds.** Four model tests covered the saved UUID, label, defaults, rename, timestamps, slug validation and duplicate rejection. Two Admin tests covered adding and listing both tracks and denying writes without permission. |
+| Independent Admin HTTP check | Login and both saves redirected with 302. The list returned 200. The stored values and two addition log entries matched. Reusing `django` returned 200 with a field error. Two rows remained and only Django Backend was published. |
+| Full backend | **88 of 91 passed in 2.826 seconds.** The same three failures remained. No new failures appeared. |
+| Separate authentication check | With CSRF enabled, a disposable unverified account registered with 201. Login, refresh and profile GET returned 200. Logout returned 204. The [progress log](docs/DEVELOPMENT_PROGRESS.md#existing-authentication-test-failures) names the failing tests. |
+| Development database | Both Django checks found zero issues. 32 migrations applied, 14 tables, no pending operations or model changes, zero Track rows. The test databases were removed. |
+
+The earlier 85 of 85 result in Module 2 predates the verification deferral. The Admin exercise used a cookie-aware HTTP client and a temporary local server. A manual browser session and Postman were not run.
+
+#### 12. Security Considerations
+
+Django checks staff access, model permissions and CSRF on Admin writes. A product role alone grants no Admin access. The development application role owns the new table and still lacks schema creation and database creation privileges. Tests used temporary accounts. Future public queries must filter by publication status and future API input validation belongs in serializers.
+
+#### 13. Interview Revision Notes
+
+**Why keep a UUID, name and slug?** The UUID gives the row its identity. The name is a readable title. The slug makes a short link possible without putting spaces in the URL.
+
+**What prevents two tracks from sharing a slug?** Admin checks for duplicates during validation. PostgreSQL enforces uniqueness even for direct or concurrent writes.
+
+**Why does changing the name leave the slug alone?** They are independent fields. Editing a title should preserve the link unless someone deliberately changes the slug too.
+
+**Does setting `is_published=False` hide a track from every query?** No. A future learner query needs an explicit filter. Admin must still let staff find drafts.
+
+**What is the difference between `auto_now_add` and `auto_now`?** The first records the initial save. The second updates the timestamp on each ordinary save.
+
+**Why can a duplicate submission return HTTP 200?** Django successfully rendered the form with an error. The database row count and redirect tell us whether the save succeeded.
+
+**Why are there no relationships?** A track can exist on its own. A later lab can refer to it when that model is approved.
+
+#### 14. Current Status and Next Step
+
+Module 3 Step 1 is complete. Email verification, forgot password and reset password remain deferred. The existing verification expectations need separate review. No Lab, LabVersion, profile relationship, Track serializer, Track API or frontend was added. Wait for owner approval before starting another step.
