@@ -90,7 +90,7 @@ frontend/
 
 ### 3.2 `backend/` — Django project
 
-The outer directory is the working directory. The inner package holds project-wide settings and entry points. Step 4 adds the first profile migration in `users/migrations/0001_initial.py`. Django supplies the other migrations.
+The outer directory is the working directory. The inner package holds project-wide settings and entry points. The two project migrations create [UserProfile](../../backend/users/migrations/0001_initial.py) and [Track](../../backend/labs/migrations/0001_initial.py). Django and Simple JWT supply the other migrations.
 
 ```text
 backend/
@@ -102,8 +102,9 @@ backend/
 │   ├── urls.py
 │   ├── asgi.py
 │   └── wsgi.py
-├── core/                  # Registered, no shared functionality yet
-├── users/                 # UserProfile, read-only serializer, admin and tests
+├── core/                  # Health check and tests
+├── labs/                  # Track model, Admin, migration and tests
+├── users/                 # UserProfile, authentication APIs, Admin and tests
 ├── manage.py
 ├── requirements.txt
 ├── .env                   # Local only, excluded from Git
@@ -111,13 +112,13 @@ backend/
 └── README.md
 ```
 
-Only `core` and `users` exist so far. The table includes planned responsibilities.
+`core`, `users` and `labs` exist today. The table includes planned responsibilities.
 
 | Directory | Responsibility |
 |---|---|
 | `backend/core/` | Shared utilities, health checks and audit logging |
-| `backend/users/` | DevLaunch profiles linked to Django User and future authentication APIs |
-| `backend/labs/` | Tracks, labs, lab versions and publication |
+| `backend/users/` | DevLaunch profiles linked to Django User and authentication APIs |
+| `backend/labs/` | Track management in Django Admin. Labs, lab versions and catalogue APIs are planned. |
 | `backend/attempts/` | Lab attempts, pinned versions and attempt lifecycle |
 | `backend/workspaces/` | Isolated environments, terminal and preview |
 | `backend/submissions/` | Submissions, evaluation dispatch and results |

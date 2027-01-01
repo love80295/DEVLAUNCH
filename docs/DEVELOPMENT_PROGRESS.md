@@ -1,5 +1,56 @@
 # DevLaunch development progress
 
+## Module 3, Step 1 — Track Model
+
+**1 January 2027 · Implemented and migrated.** All six Track tests passed. The full suite had three existing authentication failures before and after this step. See the [Track lesson](../PERSONAL_DOCUMENTATION.md#step-1--track-model) and [Django Admin walkthrough](../PERSONAL_DOCUMENTATION.md#track-admin-walkthrough).
+
+**Deferred authentication features.** Email verification, forgot password (requesting a reset) and reset password (using the reset link) are deferred. Registration, login, token refresh, logout and profile routes remain in place. Registration stores an unverified profile. The current local code allows access while that flag is false. The original Module 2 verification requirements and test results below are historical.
+
+### Scope and decisions
+
+- Created [labs](../backend/labs/apps.py) beside `manage.py`, registered `labs.apps.LabsConfig` in [settings](../backend/backend/settings.py#L61) and kept the two Python package markers. Removed the unused generated view placeholder.
+- Followed [database design §2.4](architecture/DATABASE_DESIGN.md#24-curriculum_track-track) and the [planned catalogue](architecture/API_CONTRACT.md#4-tracks--labs-catalogue-apiv1tracks-apiv1labs). The [Track model](../backend/labs/models.py) uses a UUID key, name, unique slug, description, icon name, display order, publication flag and two timestamps. It returns the name from `__str__()`. The approved visibility field is `is_published`, default false. No separate `is_active` flag was added. PostgreSQL stores `icon_name` as required `varchar` without an arbitrary length limit.
+- [TrackAdmin](../backend/labs/admin.py) lists name, slug, display order and publication status. The [tests](../backend/labs/tests.py) cover the model and real Admin form submissions. Updated the personal guide, [backend guide](../backend/README.md), [project structure](architecture/PROJECT_STRUCTURE.md) and this log.
+- No changes to authentication code or tests, dependencies, project URLs or the frontend. No Lab, LabVersion, relationships, Track serializers, APIs or seed data. No commit or push.
+
+### Track migration
+
+1. The sandbox could not see the running server or connect over loopback. Approved retries confirmed the private PostgreSQL instance, 31 applied migrations, 13 application-owned tables, no existing `curriculum_track` and no leftover test database.
+2. Reviewed [labs.0001_initial](../backend/labs/migrations/0001_initial.py), the targeted and full plans, and SQL. The sole operation was `CreateModel(Track)` with no dependencies. The SQL created `curriculum_track` and Django's slug pattern index. No existing table changes, data operations or destructive SQL. The migration passed in an isolated database before development application.
+3. The normal application role lacks schema CREATE. A one-time Django shell session used the private owner socket with process-only connection overrides. Inside one transaction it verified the target database, data directory, port, schema, existing ownership, permissions, migration file checksum and single forward operation. It ran `call_command('migrate', 'labs', '0001', interactive=False)`, then `ALTER TABLE public.curriculum_track OWNER TO devlaunch_user`. Only the new table changed ownership. No schema grant was needed.
+4. Verified 32 migrations, 14 application-owned tables and zero development tracks. The nine columns are non-null. The UUID primary key and unique slug constraints are validated. Django created the four standard model permissions. Account, profile and token counts were unchanged. Schema CREATE and CREATEDB remained false.
+
+### Step 1 checks and results
+
+Commands ran from the outer `backend/` with `.venv/bin/python`. Each database test and the two independent exercises used the [guarded disposable PostgreSQL setup](#step-4-command-log). The test database name was free before each run and absent afterward.
+
+| Command or check | Result |
+|---|---|
+| `python manage.py test core users --verbosity 1` before implementation | 82 passed, 3 failed out of 85 in 2.772 seconds. |
+| `python manage.py startapp labs`, `check` and `check --database default` | App created. Both system checks returned zero issues and zero silenced. |
+| `python manage.py makemigrations labs --noinput`, `migrate labs 0001 --plan`, `migrate --plan` and `sqlmigrate labs 0001` | One initial migration with only the expected Track creation. |
+| `python manage.py test labs --verbosity 2` | **6 of 6 passed in 0.059 seconds.** UUID, readable name, defaults, timestamps, rename, invalid and duplicate slugs, Admin creation and listing, and staff permission denial. |
+| `python manage.py shell`, `showmigrations labs`, `migrate --check`, `migrate --plan` and `makemigrations --check --dry-run` | Reviewed migration applied. `[X] 0001_initial`, no pending operations or model changes. Rechecked the schema and permissions using the application connection. |
+| Separate loopback HTTP exercise via `python manage.py shell` | Followed the Admin login redirect, signed in with a disposable account and submitted both forms with CSRF. React Engineering (`react`) and Django Backend (`django`) each returned 302, then 200 on the list. Verified saved values and both Admin addition records. A duplicate slug returned 200 with a form error and the count stayed at two. Only Django Backend appeared in the published query. |
+| `python manage.py test core users labs --verbosity 1` | **88 passed, 3 failed out of 91 in 2.826 seconds.** Same failures as the baseline. |
+| Separate Django API client check with CSRF enabled | A new unverified account registered with 201. Login, refresh and profile GET returned 200. Logout returned 204. No credentials were printed. |
+| Cleanup | The temporary HTTP server stopped. Read-only `psql` confirmed no test database, no development tracks and 32 applied migrations. No manual browser session or Postman run. |
+| Documentation and Git | Verified all 14 sections in each of 11 lessons, checked 299 local links across the four edited guides and parsed 51 Python and JSON examples. The model and Admin examples match their source files. New Python files passed syntax and whitespace checks. `git diff --check` passed. |
+
+### Existing authentication test failures
+
+The checkout already contained commit `f029043`, which removed the email verification checks from login and the shared account check. These three [existing tests](../backend/users/tests.py) still expected 403. Both runs observed 200 at the same assertions.
+
+| Test | First failing request |
+|---|---|
+| `test_registration_requires_verification_before_login` | Login after signup |
+| `test_unverified_account_cannot_refresh_or_log_out` | Token refresh |
+| `test_verification_removed_after_login` | Profile GET |
+
+The earlier 85 of 85 result predates that change. Reconciling these tests with the deferred workflow is separate from Track management. Await owner approval before any further implementation.
+
+---
+
 ## Module 2, Step 5 — User Profile API
 
 **31 December 2026 · Implemented and verified for local backend testing.** The [Step 5 lesson](../PERSONAL_DOCUMENTATION.md#step-5--user-profile-api) includes the implementation, request flow, [Postman walkthrough](../PERSONAL_DOCUMENTATION.md#step-5-postman), error examples and interview questions.
