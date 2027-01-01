@@ -1,8 +1,10 @@
 # DevLaunch backend
 
-Django and Django REST Framework (DRF) use PostgreSQL 16 for local development. The backend exposes health, registration, login, token refresh and logout. See the [Postman walkthrough](../PERSONAL_DOCUMENTATION.md#step-4-postman) for local testing.
+Django and Django REST Framework (DRF) use PostgreSQL 16 for local development. The backend exposes health, registration, login, token refresh, logout and profile APIs. See the [Postman walkthrough](../PERSONAL_DOCUMENTATION.md#step-4-postman) for local testing.
 
-**Module 2, Step 4.** The verified local database has 31 applied migrations and 13 tables. Check status with `python manage.py showmigrations` and `python manage.py migrate --plan`. Login now requires Simple JWT's blacklist tables. For an older database, review `python manage.py migrate token_blacklist --plan` and follow the [approved migration procedure](../docs/DEVELOPMENT_PROGRESS.md#step-4-blacklist-migrations) before testing. The application role normally lacks schema CREATE.
+**Module 3, Step 1.** Manage tracks in [Django Admin](../PERSONAL_DOCUMENTATION.md#track-admin-walkthrough). The local database has 32 applied migrations and 14 tables, including `curriculum_track`. Check `python manage.py showmigrations labs` and `python manage.py migrate --plan`. See the [Track migration record](../docs/DEVELOPMENT_PROGRESS.md#track-migration) for the reviewed change. Track APIs are still planned.
+
+Login requires Simple JWT's blacklist tables. For an older database, review `python manage.py migrate token_blacklist --plan` and follow the [approved migration procedure](../docs/DEVELOPMENT_PROGRESS.md#step-4-blacklist-migrations) before testing. The application role normally lacks schema CREATE.
 
 ## Run this checkout
 
@@ -145,6 +147,7 @@ The outer `backend/` is the command directory. The inner `backend/` is a Python 
 | `backend/wsgi.py` | Exposes the synchronous application used by the current development server. |
 | `backend/asgi.py` | Exposes the asynchronous application for ASGI servers. WebSocket support is future work. |
 | `core/` | Shared code and the health check. |
+| `labs/` | Track model, Django Admin, migration and tests. |
 | `users/` | Profile model and admin, authentication APIs, serializers and tests. |
 
 ## Create your own administrator
