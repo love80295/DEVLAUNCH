@@ -158,10 +158,6 @@ class LoginSerializer(TokenObtainPairSerializer):
         # Manual accounts may have inconsistent addresses or no profile.
         if user.username != user.email or not hasattr(user, 'profile'):
             raise AuthenticationFailed(cls.default_error_messages['no_active_account'])
-
-        # Check verification before asking Simple JWT to issue either token.
-        if not user.profile.is_email_verified:
-            raise PermissionDenied('Email verification is required.')
         return super().get_token(user)
 
     def validate(self, attrs):
@@ -183,8 +179,6 @@ def validate_token_account(user):
     # The account or its verification may have changed since login.
     if not user.is_active or user.username != user.email or not hasattr(user, 'profile'):
         raise AuthenticationFailed('No active account found for the given token.')
-    if not user.profile.is_email_verified:
-        raise PermissionDenied('Email verification is required.')
 
 
 class RefreshSerializer(TokenRefreshSerializer):
