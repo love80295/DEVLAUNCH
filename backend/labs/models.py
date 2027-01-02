@@ -37,4 +37,4 @@ class Track(models.Model):
 
     def __str__(self):
         # Show the title when Django displays a track in Admin.
-        return self.name
+        return self.name;
